@@ -1,6 +1,10 @@
 # App Store screenshot plan — Sitr for iPhone and iPad
 
-*Captured 2026-11-18/19: see "Captured set" at the end. Rules
+*Captured 2026-11-18/19: see "Captured set" at the end. That set shows
+the screens as they were before 25 November 2026 and must be retaken: the
+app now has a tab bar (Home, Filters, Lists, Family, Screen Time), no
+Gambling or Dating switches, and a purchase card on the Family tab. The
+shot list below describes the current screens. Rules
 (Udocs/store-review-risk-register.md, "Screenshots show real UI states
 only"): every shot is a real screen of the submitted build in a state it
 can actually reach. No mockups, no composited UI, and no Screen Time UI
@@ -28,17 +32,25 @@ same shots, in the same order, on both devices. Portrait on both.
   500-rule fallback), Safari blocker enabled, so Home is green. After
   any settings change, wait until "Updating Safari rules…" has gone
   before capturing (unless that banner is what the shot shows).
-- Appearance: Light for every shot (About & privacy → Appearance), so the
+- Appearance: Light for every shot (Home → the info button → About &
+  privacy → Appearance), so the
   set looks like one product. Optionally repeat the set in Dark later.
 - Status bar: 9:41, full battery, full signal (`xcrun simctl status_bar
   <device> override --time 9:41 --batteryLevel 100 --cellularBars 4`).
 - For the household shots: a throwaway test household with a guardian
-  PIN, joined as "A guardian". Never capture a revealed pairing code: it
-  is the household's root secret.
-- The Sitr Family **join** screen may be captured: its footnote now only
-  says to ask the household's guardian for the pairing code, and names no
-  other platform (apps/ios/Sitr/Views/HouseholdView.swift:87). Never with
-  a real code typed in.
+  PIN, joined as "Guardian". Never capture a revealed pairing code: it
+  is the household's root secret. After "Create household" the Family tab
+  shows the new code at once, without a PIN: do not capture that state.
+- The Family tab before joining may be captured: the "Join a household"
+  card's footnote only says to ask the household's guardian for the
+  pairing code, and names no other platform
+  (apps/ios/Sitr/Views/HouseholdView.swift:137). Never with a real code
+  typed in.
+- The "Create a household" card shows the subscription's prices as the
+  App Store gives them to the build. Capture it only with the real App
+  Store Connect products (a sandbox account), not the local StoreKit test
+  file, so the prices shown are the real ones, and only once the products
+  exist in App Store Connect.
 - Never capture the "Debug builds only" → "Diagnostics" section of the
   DNS filter screen; it is not in a Release build. Capture from a Release
   build so it does not appear.
@@ -47,30 +59,36 @@ same shots, in the same order, on both devices. Portrait on both.
 
 | # | Screen | State | Caption |
 |---|---|---|---|
-| 1 | Home (`HomeStatusView`) | Green "Protection active" card; Protections: Safari filtering "enforced", Screen Time filter "off — optional", SafeSearch "not available on iOS" (`[DNS]` builds also show DNS filter "off — optional", and SafeSearch reads "not available on iOS without the DNS filter") | Filters in Safari, on your device |
+| 1 | Home tab (`HomeStatusView`) | Green "Protection active" card; "Enforced on this device": Adult content blocking, Gambling and Dating "Enforced", SafeSearch and YouTube Restricted Mode "Off" (SafeSearch: "not available on iOS"; `[DNS]` builds: "not available on iOS without the DNS filter"); "How this device is filtered": Safari filtering "enforced", Screen Time filter "off — optional" (`[DNS]` builds also DNS filter "off — optional"); tab bar visible | Filters in Safari, on your device |
 | 2 | Safari | https://1xbet.com open, showing Safari's error page because the content blocker stopped it | Adult and gambling sites stop loading in Safari |
-| 3 | Filter categories (`CategoriesView`) | Adult content blocking "always on"; Gambling and Dating on; the opt-in "Gore and hate sites" switch off, with its note visible | About 100,000 sites blocked. Adult blocking is always on. |
-| 4 | Allow & block lists (`ListsView`) | One or two example domains in "Always block these sites", the "Report a site" section visible below | Your own allow and block lists. Report a wrong block. |
-| 5 | Wait before loosening (`DelaySettingsView`) | Wait set to 30 minutes, a request running: status "Ready in 24:13" (any value; it counts down live) | Make loosening wait 5 minutes to 24 hours |
-| 6 | Sitr Family, member view (`HouseholdView`) | "This device: guardian", Devices "2/20 (fair use)", last sync OK, "Show pairing code" button NOT tapped, Guardian PIN section saying "A PIN is set…" | Share lists across your family's devices, end-to-end encrypted |
+| 3 | Filters tab (`CategoriesView`, title "Filter categories") | The "Always on" card (adult, gambling and dating; no allow entry opens them); "Search results" closed, reading "Strict Search is off."; "Social media" open with its switches off | About 100,000 sites blocked. Adult, gambling and dating are always on. |
+| 4 | Lists tab (`ListsView`, "Allow & block lists") | One or two example domains in "Always block these sites", the "Report a site" card visible below | Your own allow and block lists. Report a wrong block. |
+| 5 | About & privacy, "Wait before loosening" card (`SettingsAboutView`) | Wait set to 30 minutes, a request running: status "Ready in 24:13." (any value; it counts down live) | Make loosening wait 5 minutes to 24 hours |
+| 6 | Family tab, not in a household (`HouseholdView`) | "Join a household" card with no code typed, and the "Create a household" card: both subscriptions with price, name, "Renews automatically every month until cancelled." / "every year", Subscribe, "Restore Purchases", and the privacy policy and terms of use links | Share lists across your family's devices, end-to-end encrypted |
 | 7 | About & privacy (`SettingsAboutView`) | Scrolled so "Privacy" and "Honest limits on iOS" are both visible | No account. No analytics. No ads. |
 
+Alternative for 6, if the purchase card cannot yet be captured with real
+prices: the member view of a guardian device (card "Guardian device",
+"2/20 devices enrolled (fair use).", last sync OK, "Show pairing code"
+NOT tapped, "Guardian PIN" card saying "A PIN is set…").
 
-**Shot 1 and the Screen Time row.** Home always shows a "Screen Time
-filter" row (apps/ios/Sitr/Views/HomeStatusView.swift:24, `:116-154`); it
-reads "off — optional" in every build. The risk register forbids Screen
-Time UI in screenshots without the entitlement. If the entitlement is not
-granted, either crop shot 1 so the Protections section is not shown, or
-leave shot 1 out and lead with shot 2, until the app hides that row in
-such builds. The owner decided on 2026-11-19 that Screen Time ships, so
+
+**Shot 1 and the Screen Time card.** Home always shows a "Screen Time
+filter" card (apps/ios/Sitr/Views/HomeStatusView.swift:47, `:258-270`);
+it reads "off — optional" in every build, and every screen shows a
+Screen Time tab in the tab bar (RootView.swift:182-184). The risk register
+forbids Screen Time UI in screenshots without the entitlement. If the
+entitlement is not granted, cropping shot 1 no longer helps, because the
+tab bar is in every shot: the app would have to hide the card and the tab
+in such builds first. The owner decided on 2026-11-19 that Screen Time ships, so
 this applies only if the distribution build fails to sign with Family
 Controls. Decided the same day: shots as planned; phone shots allowed for
 the Sitr app screens in this file.
 
-[ST] Shot 8: Screen Time (`ScreenTimeSetupView`), the explanation and the two mode buttons, before authorization. Caption: "Optional: Apple's adult filter in other browsers too".
+[ST] Shot 8: Screen Time tab (`ScreenTimeSetupView`), the explanation and the two mode buttons, before authorization. Caption: "Optional: Apple's adult filter in other browsers too".
 
 [DNS] Add when the DNS filter ships, after shot 2:
-[DNS] Shot 2b: Home with the DNS filter on: Protections → DNS filter "on", SafeSearch "enforced by the DNS filter". No VPN icon in the status bar: the phone used does not show a VPN indicator there while the filter is connected; Control Center does show a VPN badge in its status row (owner's observation, 20 November 2026). Source: real phone (iPhone 13 Pro Max), 19 November 2026, scaled from 1284 × 2778 to 1320 × 2868; its status bar is the phone's own (6:53, not 9:41). iPhone only: there is no iPad version (no iPad device; the simulator cannot run the tunnel). Caption: "Optional DNS filter for other apps, on your device".
+[DNS] Shot 2b: Home with the DNS filter on: under "How this device is filtered", DNS filter "on"; under "Enforced on this device", SafeSearch and YouTube Restricted Mode "Enforced". The file in the captured set shows the earlier Home screen and must be retaken on the phone. No VPN icon in the status bar: the phone used does not show a VPN indicator there while the filter is connected; Control Center does show a VPN badge in its status row (owner's observation, 20 November 2026). Source: real phone (iPhone 13 Pro Max), 19 November 2026, scaled from 1284 × 2778 to 1320 × 2868; its status bar is the phone's own (6:53, not 9:41). iPhone only: there is no iPad version (no iPad device; the simulator cannot run the tunnel). Caption: "Optional DNS filter for other apps, on your device".
 [DNS] Shot 2c: a browser other than Safari, https://1xbet.com failing to load with the DNS filter on. **Not taken**: needs another browser app on the phone and the owner's yes. Caption: "Blocks the same sites in other apps".
 [DNS] Shot 2d (optional): the DNS filter disclosure ("What it does", "What it sees", "Where lookups go", "Why iOS says VPN", "Limits") before "Turn on". Caption: "What it sees and where lookups go, before you turn it on".
 [DNS] Check every caption against what the screen actually says in the submitted build.
@@ -82,8 +100,9 @@ limit): drop 7 first.
 ## Check before upload
 
 - Every caption is a claim: it must match listing.md and the screen.
-- No shot shows another platform's name, a price, a purchase link, a
-  pairing code, or a real person's data.
+- No shot shows another platform's name, a price or purchase link other
+  than the in-app purchase card in shot 6 (with the App Store's own
+  prices), a pairing code, or a real person's data.
 - iPad shots are taken on the iPad simulator, not stretched from iPhone.
 
 ## Captured set
@@ -98,7 +117,8 @@ this), and the "up to a few seconds" network-change limit. Since
 2026-11-20 the limits also name about two seconds per re-read of the
 network's DNS server, so both `02d-dns-filter-disclosure-limits.png`
 frames and iPad 7 show the earlier limits text; every other file
-matches the current app.
+matched the app as it was on 2026-11-20. Since 25 November 2026 none
+matches the current screens (see the note at the top).
 
 - iPhone: 11 files. Upload set (10, App Store Connect's limit): 1, 2, 2b,
   2d (two frames: `02d-dns-filter-disclosure.png`,
