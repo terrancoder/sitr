@@ -80,18 +80,36 @@ enum BlockerController {
     /// An optional list switched on whose fragment is no longer bundled
     /// (dropped in a later version) is skipped, not a failed apply; one
     /// that is bundled but fails verification still fails visibly.
+    /// Adult, gambling and dating always: `disabledCategories` is kept in
+    /// the settings and the household blob for other platforms and ignored.
+    /// Strict Search is not a fragment: `build` makes its rules from the
+    /// bundled host map; left out when the map is unavailable.
     static func enabledFragments(
-        disabledCategories: [String], mediaOff: Set<String>, optionalOn: Set<String>
+        disabledCategories: [String], mediaOff: Set<String>, optionalOn: Set<String>, strictSearch: Bool = false
     ) -> [String] {
-        ["adult"]
-            + (disabledCategories.contains("sitr_gambling") ? [] : ["gambling"])
-            + (disabledCategories.contains("sitr_dating") ? [] : ["dating"])
+        ["adult", "gambling", "dating"]
+            + (strictSearch && strictSearchHosts != nil ? [BlocklistBundle.strictSearchList] : [])
             + mediaOff.sorted().map { "\($0)-media" }
             + optionalOn.sorted().filter {
                 Bundle.main.url(
                     forResource: "\($0).safari", withExtension: "json", subdirectory: "safari") != nil
             }
     }
+
+    /// Strict Search's hosts: strict-search-hosts.json bundled in the app,
+    /// verified against the same checksums.json as the DNS filter's copy.
+    /// nil when missing or bad: the switch is unavailable (Android: same).
+    static let strictSearchHosts: StrictSearchHosts? = {
+        let name = BlocklistBundle.strictSearchFile
+        guard let url = Bundle.main.url(forResource: name, withExtension: nil),
+            let sumsURL = Bundle.main.url(forResource: "checksums", withExtension: "json"),
+            let data = try? Data(contentsOf: url),
+            let sums = try? JSONSerialization.jsonObject(with: Data(contentsOf: sumsURL)) as? [String: String],
+            sums[name]?.lowercased() == SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined(),
+            case .success(let hosts) = StrictSearchHosts.parse(data), !hosts.entries.isEmpty
+        else { return nil }
+        return hosts
+    }()
 
     /// Whether an optional list's fragment is bundled AND verifies — the
     /// UI offers a switch only for those.
@@ -108,6 +126,7 @@ enum BlockerController {
         disabledCategories: [String],
         mediaOff: Set<String>,
         optionalOn: Set<String>,
+        strictSearch: Bool,
         userAllow: [String],
         userBlock: [String],
         householdAllow: [String],
@@ -115,7 +134,8 @@ enum BlockerController {
         unlessHeld held: String?
     ) async -> Result<ApplyOutcome, ApplyError>? {
         let names = enabledFragments(
-            disabledCategories: disabledCategories, mediaOff: mediaOff, optionalOn: optionalOn)
+            disabledCategories: disabledCategories, mediaOff: mediaOff, optionalOn: optionalOn,
+            strictSearch: strictSearch)
         let key = memoKey(names, userAllow, userBlock, householdAllow, householdBlock)
         if let held, case .success(held)? = memoized(key) { return nil }
         let json: Data
@@ -195,6 +215,7 @@ enum BlockerController {
             disabledCategories: s.household?.disabledCategories ?? s.disabledCategories,
             mediaOff: s.mediaOff,
             optionalOn: s.optionalOn,
+            strictSearch: s.strictSearch,
             userAllow: s.userAllow,
             userBlock: s.userBlock,
             householdAllow: s.household?.allowDomains ?? [],
@@ -208,7 +229,7 @@ enum BlockerController {
         memoKey(
             enabledFragments(
                 disabledCategories: s.household?.disabledCategories ?? s.disabledCategories,
-                mediaOff: s.mediaOff, optionalOn: s.optionalOn),
+                mediaOff: s.mediaOff, optionalOn: s.optionalOn, strictSearch: s.strictSearch),
             s.userAllow, s.userBlock, s.household?.allowDomains ?? [],
             s.household?.blockDomains ?? [])
     }
@@ -218,6 +239,7 @@ enum BlockerController {
             disabledCategories: s.household?.disabledCategories ?? s.disabledCategories,
             mediaOff: s.mediaOff,
             optionalOn: s.optionalOn,
+            strictSearch: s.strictSearch,
             userAllow: s.userAllow,
             userBlock: s.userBlock,
             householdAllow: s.household?.allowDomains ?? [],
@@ -232,13 +254,15 @@ enum BlockerController {
         disabledCategories: [String],
         mediaOff: Set<String>,
         optionalOn: Set<String>,
+        strictSearch: Bool,
         userAllow: [String],
         userBlock: [String],
         householdAllow: [String],
         householdBlock: [String]
     ) -> Result<String, ApplyError> {
         let names = enabledFragments(
-            disabledCategories: disabledCategories, mediaOff: mediaOff, optionalOn: optionalOn)
+            disabledCategories: disabledCategories, mediaOff: mediaOff, optionalOn: optionalOn,
+            strictSearch: strictSearch)
         let key = memoKey(names, userAllow, userBlock, householdAllow, householdBlock)
         if let hit = memoized(key) { return hit }
         return build(
@@ -254,18 +278,23 @@ enum BlockerController {
         names: [String], key: String, userAllow: [String], userBlock: [String],
         householdAllow: [String], householdBlock: [String]
     ) -> Result<(json: Data, checksum: String), ApplyError> {
-        // The adult fragment goes LAST (SafariRules.build): no allow entry
-        // can cancel it. The other lists keep their place before the allows.
-        let adult = loadFragments(categories: names.filter { $0 == "adult" })
-        let result = loadFragments(categories: names.filter { $0 != "adult" }).flatMap { fragments in
-            adult.flatMap { adultRules in
+        // The adult, gambling and dating fragments go LAST (SafariRules.build):
+        // no allow entry can cancel them. The other lists, Strict Search
+        // included (Android: same layer), keep their place before the allows.
+        let always = BlocklistBundle.alwaysBlockLists
+        let strict = BlocklistBundle.strictSearchList
+        let strictRules = names.contains(strict)
+            ? SafariRules.perDomain((strictSearchHosts?.hosts ?? []).sorted(), action: .block) : []
+        let last = loadFragments(categories: names.filter(always.contains))
+        let result = loadFragments(categories: names.filter { !always.contains($0) && $0 != strict }).flatMap { fragments in
+            last.flatMap { lastRules in
                 SafariRules.build(
-                    staticRules: fragments,
+                    staticRules: fragments + strictRules,
                     userBlock: userBlock,
                     userAllow: userAllow,
                     householdBlock: householdBlock,
                     householdAllow: householdAllow,
-                    alwaysBlock: adultRules
+                    alwaysBlock: lastRules
                 )
                 .mapError { ApplyError.fragments($0.message) }
             }

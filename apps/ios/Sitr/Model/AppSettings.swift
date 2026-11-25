@@ -2,9 +2,9 @@ import Foundation
 import SitrCore
 
 /// The app's settings — the iOS twin of the extension's storage.local
-/// (docs/data-flow.md §Data stored locally). iOS is JOIN-ONLY: there is
-/// no entitlement token anywhere (household creation happens on the
-/// extension or the Android app; the server checks tokens only there).
+/// (docs/data-flow.md §Data stored locally). iOS has no pasted
+/// entitlement token: the app sells the subscription with StoreKit and
+/// gets the token from the claim server (AppModel+Family).
 struct AppSettings {
     var onboarded = false
     var deviceId = ""
@@ -18,6 +18,10 @@ struct AppSettings {
     /// Device-local like mediaOff: never synced, never in the household
     /// state (older app versions erase unknown household fields).
     var optionalOn: Set<String> = []
+    /// Strict Search (Android: same name, off by default): blocks the
+    /// result-image hosts of search engines with no SafeSearch. Device-local
+    /// like mediaOff.
+    var strictSearch = false
     var userAllow: [String] = []
     var userBlock: [String] = []
     var role: String?
@@ -50,6 +54,7 @@ enum SettingsStore {
         s.disabledCategories = d.stringArray(forKey: "disabledCategories") ?? []
         s.mediaOff = Set(d.stringArray(forKey: "mediaOff") ?? [])
         s.optionalOn = Set(d.stringArray(forKey: "optionalListsOn") ?? [])
+        s.strictSearch = d.bool(forKey: "strictSearch")
         s.userAllow = d.stringArray(forKey: "userAllow") ?? []
         s.userBlock = d.stringArray(forKey: "userBlock") ?? []
         s.role = d.string(forKey: "householdRole")
@@ -81,6 +86,7 @@ enum SettingsStore {
         d.set(s.disabledCategories, forKey: "disabledCategories")
         d.set(s.mediaOff.sorted(), forKey: "mediaOff")
         d.set(s.optionalOn.sorted(), forKey: "optionalListsOn")
+        d.set(s.strictSearch, forKey: "strictSearch")
         d.set(s.userAllow, forKey: "userAllow")
         d.set(s.userBlock, forKey: "userBlock")
         d.set(s.role, forKey: "householdRole")

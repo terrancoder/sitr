@@ -11,22 +11,47 @@ import VisionKit
 /// this device created the household): possession IS membership.
 struct HouseholdView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.scenePhase) private var scenePhase
     let attempt: (MutationKind, String, @escaping () -> Void) -> Void
     let attemptAction: (DelayAction, String, @escaping () -> Void) -> Void
     let attemptJoin: (@escaping () -> Void) -> Void
     let requirePin: (String, @escaping () -> Void) -> Void
 
     var body: some View {
-        List {
-            if model.settings.household == nil || model.settings.role == nil {
-                joinSections
-            } else {
-                memberSections
+        SitrScreen(title: "Sitr Family") {
+            ScrollViewReader { proxy in
+                VStack(alignment: .leading, spacing: 12) {
+                    if model.settings.household == nil || model.settings.role == nil {
+                        joinSections
+                    } else {
+                        memberSections
+                    }
+                }
+                .onChange(of: model.familyMessage) { message in
+                    guard message != nil else { return }
+                    withAnimation { proxy.scrollTo(Self.familyMessageID, anchor: .center) }
+                }
             }
         }
-        .navigationTitle("Sitr Family")
-        .sitrScreenBackground()
         .task { await model.refreshFamily() }
+        // A tab root keeps its state across tab switches: leaving the screen
+        // or the app does what Hide does, so the code needs "Show pairing
+        // code" (and its PIN, when one is set) again.
+        .onDisappear {
+            hidePairingCode()
+            pinUpdated = false
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase != .active { hidePairingCode() }
+        }
+        // Joined (the key is stored: the join took) or left: the typed code,
+        // the role and "PIN updated." belong to the screen before. A failed
+        // join changes nothing here, so a typo stays to be corrected.
+        .onChange(of: model.settings.household == nil) { _ in
+            code = ""
+            asChild = false
+            pinUpdated = false
+        }
         .alert("Renew on this device?", isPresented: $model.askReplace) {
             Button("Renew here") {
                 attempt(Gate.subscriptionGatedAs, "Renew on this device") {
@@ -48,6 +73,26 @@ struct HouseholdView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(Self.replaceWarning)
+        }
+        .alert("Leave this household?", isPresented: $confirmLeave) {
+            // Asked first, gated after (as Renew above): the gate's PIN
+            // sheet or wait then runs exactly as before.
+            Button("Leave", role: .destructive) {
+                Task {
+                    // Decided from the stored state; checked again in the leave.
+                    let asPlaceholder = await model.leaveIsJoinPlaceholder()
+                    attemptAction(
+                        asPlaceholder ? .leaveJoinPlaceholder : .kind(.leaveHousehold), "Leave the household"
+                    ) {
+                        Task { await model.leaveHousehold(asJoinPlaceholder: asPlaceholder) }
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(
+                "This device forgets the household. If no other device has the pairing code, the household can't be joined again."
+            )
         }
         .sheet(isPresented: $showScanner) {
             QRScannerView(
@@ -80,31 +125,31 @@ struct HouseholdView: View {
     static let termsURL = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
 
     @ViewBuilder private var joinSections: some View {
-        Section {
-            Text(
-                """
-                A household shares its allow/block lists and settings across \
-                every device, end-to-end encrypted — the sync server cannot \
-                read them.
-                """
-            )
-            .foregroundStyle(Theme.ink)
-        }
-        .sitrRows()
-        Section("Join a household") {
+        Text(
+            """
+            A household shares its allow/block lists and category settings \
+            across every device, end-to-end encrypted — the sync server \
+            cannot read them.
+            """
+        )
+        .font(.subheadline)
+        .foregroundStyle(Theme.inkSoft)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.bottom, 6)
+        SitrCard(spacing: 12) {
+            CardTitle("Join a household")
             TextField("Pairing code (XXXX-XXXX-…)", text: $code)
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
-                .foregroundStyle(Theme.ink)
+                .sitrField()
             if DataScannerViewController.isSupported {
-                Button("Scan QR code") { showScanner = true }
+                LinkRow("Scan QR code", systemImage: "qrcode.viewfinder") { showScanner = true }
             }
-            Picker("This device is for", selection: $asChild) {
-                Text("A guardian").tag(false)
-                Text("A child").tag(true)
+            HStack(spacing: 8) {
+                roleChoice("Guardian", chosen: !asChild) { asChild = false }
+                roleChoice("Child device", chosen: asChild) { asChild = true }
             }
-            .foregroundStyle(Theme.ink)
-            Button("Join") {
+            PrimaryButton("Join") {
                 // Held by "wait before loosening": the household's settings
                 // arrive by sync and may be looser than this device's.
                 attemptJoin {
@@ -112,107 +157,168 @@ struct HouseholdView: View {
                 }
             }
             .disabled(code.isEmpty)
+            if asChild {
+                Note("Joining as a child device clears this device's own \"Always allow\" list.")
+            }
+            Note("To join, ask the household's guardian for its pairing code.")
         }
-        .sitrRows()
-        Section {
-            Text("To join, ask the household's guardian for its pairing code.")
-                .font(.caption)
-                .foregroundStyle(Theme.inkSoft)
-        }
-        .sitrRows()
         if model.iCloudKeyFound {
-            Section("Household key in iCloud Keychain") {
-                Text("A household key from your other Apple devices is on this device.")
-                    .foregroundStyle(Theme.ink)
-                Button("Join this household") {
+            SitrCard {
+                CardTitle("Household key in iCloud Keychain")
+                para("This device holds the key of a household, kept in iCloud Keychain.")
+                SecondaryButton("Join this household") {
                     attemptJoin {
                         Task { await model.joinFromICloudKey(asChild: asChild) }
                     }
                 }
             }
-            .sitrRows()
         }
         subscribeSection
-        familyMessageSection
         iCloudSection
+    }
+
+    /// One of the two roles to join as (Android's RoleChoice): the chosen one is tinted and ticked.
+    private func roleChoice(_ label: String, chosen: Bool, choose: @escaping () -> Void) -> some View {
+        Button(action: choose) {
+            HStack(spacing: 6) {
+                if chosen {
+                    Image(systemName: "checkmark").font(.footnote.weight(.semibold)).accessibilityHidden(true)
+                }
+                Text(label)
+            }
+            .font(.subheadline.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .foregroundStyle(chosen ? Theme.green : Theme.ink)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(chosen ? Theme.green.opacity(0.1) : Theme.card, in: Capsule())
+            .overlay(Capsule().strokeBorder(chosen ? Theme.green : Theme.rule, lineWidth: 1))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
+    private func para(_ text: String) -> some View {
+        Text(text)
+            .font(.subheadline)
+            .foregroundStyle(Theme.ink)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: - Subscribe (Sitr Family)
 
+    /// The model refuses Subscribe and Create on this device (a kept household key).
+    private var keptKey: Bool { model.keptKeyBlocksCreate }
+
     @ViewBuilder private var subscribeSection: some View {
-        Section("Create a household") {
+        // App Review: title, length, price and both links stay clearly visible.
+        SitrCard(spacing: 12) {
+            CardTitle("Create a household")
             if model.subscribed {
-                Text("Your Sitr Family subscription is active.")
-                    .foregroundStyle(Theme.ink)
-                Button(model.familyBusy ? "Creating household…" : "Create household") {
+                para("Your Sitr Family subscription is active.")
+                PrimaryButton(model.familyBusy ? "Creating household…" : "Create household") {
                     Task { await model.createHousehold() }
                 }
-                .disabled(model.familyBusy)
+                .disabled(model.familyBusy || keptKey)
             } else {
-                Text("Sitr Family: one household, its lists and settings on all its devices, end-to-end encrypted.")
-                    .foregroundStyle(Theme.ink)
+                para("Sitr Family: one household, its lists and settings on all its devices, end-to-end encrypted.")
                 if model.products.isEmpty {
-                    Text("Subscriptions are not available right now.")
-                        .font(.caption)
-                        .foregroundStyle(Theme.inkSoft)
+                    Note("Subscriptions are not available right now.")
                 }
                 ForEach(model.products, id: \.id) { product in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(product.displayPrice + Self.perPeriod(product))
-                            .font(.title3.bold())
-                            .foregroundStyle(Theme.ink)
-                        Text(product.displayName).foregroundStyle(Theme.ink)
-                        Text(Self.length(product)).font(.caption).foregroundStyle(Theme.inkSoft)
-                        Button("Subscribe") { Task { await model.subscribe(product) } }
-                            .disabled(model.familyBusy)
-                            .accessibilityIdentifier("subscribe.\(product.id)")
-                    }
+                    productRow(
+                        price: product.displayPrice + Self.perPeriod(product), name: product.displayName,
+                        length: Self.length(product), id: product.id
+                    ) { Task { await model.subscribe(product) } }
                 }
             }
-            Button("Restore Purchases") { Task { await model.restorePurchases() } }
-            Text(
+            // Said before the tap, not as an error after it (or after paying).
+            if keptKey { Note(Self.keptKeyRefusal) }
+            familyMessageSection
+            RowDivider()
+            SecondaryButton("Restore Purchases") { Task { await model.restorePurchases() } }
+            Note(
                 "Sitr keeps no account. Apple holds the purchase; this device keeps a random renewal key and "
                     + "the current monthly token, and the sync server never learns who paid."
             )
-            .font(.caption)
-            .foregroundStyle(Theme.inkSoft)
-            HStack {
-                Link("Privacy policy", destination: Self.privacyURL)
-                Spacer()
-                Link("Terms of use", destination: Self.termsURL)
+            VStack(spacing: 0) {
+                LinkRow("Privacy policy", url: Self.privacyURL)
+                RowDivider()
+                LinkRow("Terms of use", url: Self.termsURL)
             }
-            .font(.caption)
         }
-        .sitrRows()
     }
 
+    private func productRow(
+        price: String, name: String, length: String, id: String, subscribe: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            RowDivider().padding(.bottom, 6)
+            Text(price).font(.title3.bold()).foregroundStyle(Theme.ink)
+            para(name)
+            Note(length)
+            PrimaryButton("Subscribe", action: subscribe)
+                .disabled(model.familyBusy || keptKey)
+                .accessibilityIdentifier("subscribe.\(id)")
+                .padding(.top, 6)
+        }
+    }
+
+    static let familyMessageID = "family.message"
+    static let purchasesRestored = "Purchases restored. Your Sitr Family subscription is active."
+    static let keptKeyRefusal =
+        "This device still holds the key of an existing household, kept by iCloud Keychain, so a new household "
+        + "can't be created here. Rejoin it with \"Join this household\" above. To start a new household "
+        + "instead: join it, make sure \"Keep the household key in iCloud Keychain\" is off, then leave it. "
+        + "Turning that switch off also removes the key from your other Apple devices."
+    static let tokenUsedRefusal =
+        "This subscription has already created a household this month, so it cannot create another one yet. "
+        + "Rejoin that household with its pairing code, or create a new one next month."
+
+    /// Create refused with token-used. The next token is issued for the month
+    /// after the one the used token covers (docs/sync-protocol.md §The issue
+    /// period); a token claimed in a month's last week covers the next month,
+    /// so then "next month" would be a month too early: name the months.
+    static func tokenUsedRefusal(tokenPer: Double, now: Double) -> String {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        utc.locale = Locale(identifier: "en_US_POSIX")  // the sentence is English
+        func month(_ ms: Double) -> Int { utc.component(.month, from: Date(timeIntervalSince1970: ms / 1000)) }
+        let covered = month(tokenPer)
+        if covered == month(now) { return tokenUsedRefusal }
+        let name = { (m: Int) in utc.standaloneMonthSymbols[m - 1] }
+        return "This subscription has already created a household for \(name(covered)), so it cannot create "
+            + "another one yet. Rejoin that household with its pairing code, or create a new one in "
+            + "\(name(covered % 12 + 1))."
+    }
+
+    /// Under the button that caused it (Create / Subscribe / Restore, or the renewal card's).
     @ViewBuilder private var familyMessageSection: some View {
-        if let message = model.familyMessage {
-            Section {
-                Text(message).foregroundStyle(Theme.alert)
-            }
-            .sitrRows()
+        if let message = model.familyMessage, !(keptKey && message == Self.keptKeyRefusal) {
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(message == Self.purchasesRestored ? Theme.green : Theme.alert)
+                .fixedSize(horizontal: false, vertical: true)
+                .id(Self.familyMessageID)
         }
     }
 
-    @ViewBuilder private var iCloudSection: some View {
-        Section {
-            Toggle(
+    private var iCloudSection: some View {
+        SitrCard {
+            SwitchRow(
                 "Keep the household key in iCloud Keychain",
                 isOn: Binding(
                     get: { model.keychainInICloud },
                     set: { on in Task { await model.setKeychainInICloud(on) } })
             )
-            .foregroundStyle(Theme.ink)
-            Text(
+            Note(
                 model.keychainInICloud
                     ? "Your other Apple devices get the household key and the renewal key, so they can rejoin and renew."
                     : "The keys stay on this device only. Turning this off removes the iCloud copies from your other devices too."
             )
-            .font(.caption)
-            .foregroundStyle(Theme.inkSoft)
         }
-        .sitrRows()
     }
 
     static func perPeriod(_ product: Product) -> String {
@@ -240,10 +346,13 @@ struct HouseholdView: View {
 
     @State private var revealedCode: String?
     @State private var refreshNote: String?
+    @State private var newPin = ""
+    @State private var savingPin = false
+    @State private var pinUpdated = false
+    @State private var confirmLeave = false
 
     static let refreshCaption =
         "Clears the household's device list. Each device that still uses this household adds itself again the next time it syncs: within about 30 minutes, or when Sitr is opened on it. Use it to free the places of devices that are gone."
-    @State private var newPin = ""
 
     static let waitingForFirstSync =
         "Waiting for the first sync with your household. Connect to the internet and tap "
@@ -253,157 +362,187 @@ struct HouseholdView: View {
 
     @ViewBuilder private var memberSections: some View {
         let household = model.settings.household!
-        let isGuardian = model.settings.role == "guardian"
+        let role = model.settings.role ?? ""
+        let isGuardian = role == "guardian"
         let waiting = Household.isJoinPlaceholder(household)
+        let enrolled = household.devices.count
+        let places = Household.maxHouseholdDevices
+        let notice = Family.text(model.familyNotice)
 
-        Section("This household") {
-            LabeledContent("This device", value: model.settings.role ?? "—")
-                .foregroundStyle(Theme.ink)
-            LabeledContent(
-                "Devices",
-                value: "\(household.devices.count)/\(Household.maxHouseholdDevices) (fair use)"
-            )
-            .foregroundStyle(Theme.ink)
-            if isGuardian && !waiting {
-                Button("Refresh device list") {
-                    attempt(Gate.refreshDeviceListGatedAs, "Refresh the device list") {
-                        Task { refreshNote = await model.refreshDeviceList() }
+        SitrCard(spacing: 12) {
+            HStack(spacing: 12) {
+                IconBadge("person.2", tint: Theme.green)
+                VStack(alignment: .leading, spacing: 2) {
+                    CardTitle("\(role.prefix(1).uppercased() + role.dropFirst()) device")
+                    Text("\(enrolled)/\(places) devices enrolled (fair use).")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.inkSoft)
+                }
+            }
+            // How many of the household's places are taken (the text says it).
+            Capsule()
+                .fill(Theme.hairline)
+                .frame(height: 6)
+                .overlay(alignment: .leading) {
+                    GeometryReader { geo in
+                        Capsule()
+                            .fill(Theme.green)
+                            .frame(width: geo.size.width * min(1, CGFloat(enrolled) / CGFloat(places)))
                     }
                 }
-                Text(Self.refreshCaption)
-                    .font(.caption)
-                    .foregroundStyle(Theme.inkSoft)
-                if let refreshNote {
-                    Text(refreshNote).font(.caption).foregroundStyle(Theme.ink)
-                        .accessibilityIdentifier("family.refreshNote")
-                }
-            }
-            Text(model.settings.syncStatus.describe)
-                .font(.caption)
-                .foregroundStyle(Theme.inkSoft)
-            if waiting && model.settings.syncStatus.state != .notFound {
-                Text(Self.waitingForFirstSync).foregroundStyle(Theme.ink)
-            }
-            if let end = model.familyEnd {
-                LabeledContent(
-                    "Household runs until",
-                    value: Date(timeIntervalSince1970: end / 1000).formatted(date: .abbreviated, time: .shortened)
-                )
-                .foregroundStyle(Theme.ink)
-            }
-            if let notice = Family.text(model.familyNotice) {
-                Text(notice).foregroundStyle(Theme.alert).accessibilityIdentifier("family.notice")
-            }
-            if model.offersReplace {
-                Button("Renew on this device") { confirmRenewHere = true }
-            }
-            if model.familyStopped {
-                Button("Try the subscription again") { Task { await model.retryFamilyClaim() } }
-            }
-            Button("Sync now") {
+                .accessibilityHidden(true)
+            RowDivider()
+            para(model.settings.syncStatus.describe)
+            SecondaryButton("Sync now") {
                 Task {
                     await model.runSync()
                     await model.refreshFamily()
                 }
             }
         }
-        .sitrRows()
-        familyMessageSection
+        if waiting && model.settings.syncStatus.state != .notFound {
+            SitrCard { para(Self.waitingForFirstSync) }
+        }
+        if model.familyEnd != nil || notice != nil || model.offersReplace || model.familyStopped
+            || model.familyMessage != nil
+        {
+            SitrCard {
+                if let end = model.familyEnd {
+                    para(
+                        "Household runs until "
+                            + Date(timeIntervalSince1970: end / 1000).formatted(date: .abbreviated, time: .shortened)
+                    )
+                }
+                if let notice {
+                    Text(notice)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.alert)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("family.notice")
+                }
+                if model.offersReplace {
+                    SecondaryButton("Renew on this device") { confirmRenewHere = true }
+                }
+                if model.familyStopped {
+                    SecondaryButton("Try the subscription again") { Task { await model.retryFamilyClaim() } }
+                }
+                familyMessageSection
+            }
+        }
 
         if isGuardian && !waiting {
-            Section("Pairing") {
+            SitrCard {
+                CardTitle("Pairing")
                 if let revealed = revealedCode ?? model.newPairingCode {
-                    Text(revealed)
-                        .font(.system(.footnote, design: .monospaced))
-                        .textSelection(.enabled)
-                        .foregroundStyle(Theme.gold)
-                        .accessibilityIdentifier("pairing.code")
-                    if let image = qrImage(for: revealed) {
-                        Image(uiImage: image)
-                            .interpolation(.none)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxWidth: 220)
+                    // iOS cannot block screenshots; at least keep the code out
+                    // of the app-switcher snapshot.
+                    if scenePhase == .active {
+                        Text(revealed)
+                            .font(.system(.callout, design: .monospaced).weight(.semibold))
+                            .foregroundStyle(Theme.ink)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("pairing.code")
+                        if let image = qrImage(for: revealed) {
+                            Image(uiImage: image)
+                                .interpolation(.none)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(maxWidth: 220)
+                                .accessibilityLabel("Pairing code as a QR code")
+                        }
                     }
-                    Text(
-                        "Anyone with this code IS a member of your household "
-                            + "— treat it like a house key.")
-                        .font(.caption)
-                        .foregroundStyle(Theme.alert)
-                    Button("Hide") {
-                        revealedCode = nil
-                        model.newPairingCode = nil
-                    }
+                    Note(
+                        "Anyone with this code IS a member of your household — treat it like a house key.",
+                        color: Theme.alert)
+                    SecondaryButton("Hide", action: hidePairingCode)
                 } else {
-                    Button("Show pairing code") {
+                    PrimaryButton("Show pairing code") {
                         requirePin("Show the pairing code") {
                             revealedCode = model.pairingCode()
                         }
                     }
                 }
             }
-            .sitrRows()
 
-            Section("Guardian PIN") {
-                Text(
+            SitrCard {
+                CardTitle("Guardian PIN")
+                para(
                     household.pin != nil
                         ? "A PIN is set. It gates loosening actions on every household device."
                         : "No PIN set. A PIN adds friction against casual loosening — it is not a security boundary."
                 )
-                .font(.caption)
-                .foregroundStyle(Theme.inkSoft)
-                HStack {
+                HStack(spacing: 8) {
                     SecureField("New PIN (4–32 chars)", text: $newPin)
-                        .foregroundStyle(Theme.ink)
-                    Button("Set") {
+                        .sitrField()
+                    Button {
                         attempt(.changePin, "Change the guardian PIN") {
+                            let before = model.settings.household?.pin
+                            pinUpdated = false
+                            savingPin = true
                             Task {
                                 await model.setPin(newPin)
                                 newPin = ""
+                                savingPin = false
+                                // setPin reports a failure through lastError;
+                                // a new record (fresh salt) means it took.
+                                pinUpdated = model.settings.household?.pin != before
                             }
                         }
+                    } label: {
+                        Text(savingPin ? "Saving…" : "Set")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.paper)
+                            .padding(.horizontal, 18)
+                            .frame(minHeight: 56)
+                            .background(Theme.green, in: sitrFieldShape)
+                            .contentShape(sitrFieldShape)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .disabled(savingPin)
+                if pinUpdated { Note("PIN updated.") }
+            }
+            .onChange(of: newPin) { pin in
+                if !pin.isEmpty { pinUpdated = false }
+            }
+
+            SectionLabel("Household lists")
+            HouseholdListEditor(allow: true, domains: household.allowDomains, attempt: attempt)
+            HouseholdListEditor(allow: false, domains: household.blockDomains, attempt: attempt)
+
+            SectionLabel("Devices")
+            SitrCard {
+                Note(Self.refreshCaption)
+                SecondaryButton("Refresh device list") {
+                    attempt(Gate.refreshDeviceListGatedAs, "Refresh the device list") {
+                        Task { refreshNote = await model.refreshDeviceList() }
                     }
                 }
-                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+                if let refreshNote {
+                    para(refreshNote)
+                        .accessibilityIdentifier("family.refreshNote")
+                }
             }
-            .sitrRows()
-
-            Section("Household allow list") {
-                HouseholdListEditor(allow: true, attempt: attempt)
-            }
-            .sitrRows()
-            Section("Household block list") {
-                HouseholdListEditor(allow: false, attempt: attempt)
-            }
-            .sitrRows()
         }
 
         iCloudSection
 
-        Section {
-            Button("Leave household", role: .destructive) {
-                Task {
-                    // Decided from the stored state; checked again in the leave.
-                    let asPlaceholder = await model.leaveIsJoinPlaceholder()
-                    attemptAction(
-                        asPlaceholder ? .leaveJoinPlaceholder : .kind(.leaveHousehold), "Leave the household"
-                    ) {
-                        Task { await model.leaveHousehold(asJoinPlaceholder: asPlaceholder) }
-                    }
-                }
-            }
-            Text(
+        VStack(alignment: .leading, spacing: 10) {
+            SecondaryButton("Leave household", role: .destructive) { confirmLeave = true }
+            Note(
                 "Leaving removes this device from the household's device list. "
                     + "If the sync server cannot be reached, the other devices will still list it.")
-                .font(.caption)
-                .foregroundStyle(Theme.inkSoft)
             if !isGuardian {
-                Text("On a child device, leaving needs the guardian PIN.")
-                    .font(.caption)
-                    .foregroundStyle(Theme.inkSoft)
+                Note("On a child device, leaving needs the guardian PIN.")
             }
         }
-        .sitrRows()
+        .padding(.top, 6)
+    }
+
+    private func hidePairingCode() {
+        revealedCode = nil
+        model.newPairingCode = nil
     }
 
     private func qrImage(for text: String) -> UIImage? {
@@ -418,73 +557,57 @@ struct HouseholdView: View {
     }
 }
 
+/// A household list in its card. Input and error stay here; the checks,
+/// refusal and gates are the ones the household list has always used.
 struct HouseholdListEditor: View {
     @EnvironmentObject var model: AppModel
     let allow: Bool
+    let domains: [String]
     let attempt: (MutationKind, String, @escaping () -> Void) -> Void
 
     @State private var input = ""
     @State private var error: String?
 
-    private var domains: [String] {
-        let household = model.settings.household
-        return (allow ? household?.allowDomains : household?.blockDomains) ?? []
+    var body: some View {
+        DomainListEditor(
+            title: allow ? "Household allow list" : "Household block list",
+            tone: allow ? .allow : .block,
+            domains: domains, input: $input, error: $error,
+            note: allow ? ListsView.allowExplainer : nil,
+            onAdd: add,
+            onRemove: { domain in
+                attempt(.removeHouseholdRule, "Remove \(domain)") {
+                    Task { await model.removeHouseholdDomain(allow: allow, domain: domain) }
+                }
+            }
+        )
     }
 
-    var body: some View {
-        HStack {
-            TextField("example.com", text: $input)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .foregroundStyle(Theme.ink)
-            Button("Add") {
-                switch DomainInput.normalize(input) {
-                case .failure(let e):
-                    error = e.message
-                case .success(let domain):
-                    error = nil
-                    // An allow rule beats every category block except adult
-                    // on every device, so adding one is loosening: the kind
-                    // the extension gates it with (PIN when set). An adult-
-                    // listed name is refused before the gate.
-                    if allow, let refusal = model.allowRefusal(domain) {
-                        error = refusal
-                        return
-                    }
-                    attempt(
-                        allow ? .addDeviceAllowRule : .addHouseholdRule,
-                        allow ? "Allow \(domain) on every household device" : ""
-                    ) {
-                        Task { await model.addHouseholdDomain(allow: allow, domain: domain) }
-                        input = ""
-                    }
-                }
+    private func add() {
+        if input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            error = ListsView.emptyEntry
+            return
+        }
+        switch DomainInput.normalize(input) {
+        case .failure(let e):
+            error = e.message
+        case .success(let domain):
+            error = nil
+            // An allow rule beats every category block except adult,
+            // gambling and dating on every device, so adding one is
+            // loosening: the kind the extension gates it with (PIN when
+            // set). A name on those lists is refused before the gate.
+            if allow, let refusal = model.allowRefusal(domain) {
+                error = refusal
+                return
             }
-        }
-        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-        if let error {
-            Text(error).foregroundStyle(Theme.alert).font(.caption)
-            if error == AdultList.refusal {
-                Link("Report a wrongly blocked site", destination: SupportLinks.unblockRequest)
+            attempt(
+                allow ? .addDeviceAllowRule : .addHouseholdRule,
+                allow ? "Allow \(domain) on every household device" : ""
+            ) {
+                Task { await model.addHouseholdDomain(allow: allow, domain: domain) }
+                input = ""
             }
-        }
-        if allow {
-            Text(ListsView.allowExplainer).font(.caption).foregroundStyle(Theme.inkSoft)
-        }
-        ForEach(domains, id: \.self) { domain in
-            HStack {
-                Text(domain).foregroundStyle(Theme.ink)
-                Spacer()
-                Button("Remove", role: .destructive) {
-                    attempt(.removeHouseholdRule, "Remove \(domain)") {
-                        Task { await model.removeHouseholdDomain(allow: allow, domain: domain) }
-                    }
-                }
-                .buttonStyle(.borderless)
-            }
-        }
-        if domains.isEmpty {
-            Text("None yet.").foregroundStyle(Theme.inkSoft).font(.caption)
         }
     }
 }

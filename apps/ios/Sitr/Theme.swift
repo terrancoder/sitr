@@ -32,6 +32,36 @@ enum Theme {
     /// Fail-visible red — NOT a site token; deliberately alarming in
     /// both schemes. Used for inactive/unknown/stale protection status.
     static let alert = dynamic(light: 0xC62828, dark: 0xE05D5D)
+    /// Card and tab-bar ground (Android surfaceContainerLow).
+    static let card = dynamic(light: 0xFBF8F0, dark: 0x18221D)
+    /// Card borders and in-card dividers (Android outlineVariant).
+    static let hairline = dynamic(light: 0xE2DAC6, dark: 0x2C3A32)
+
+    /// The status hero's colours: the same in light and dark (Android `Hero`).
+    enum Hero {
+        static let green = Color(UIColor(hex: 0x0F5C46))
+        static let onGreen = Color(UIColor(hex: 0xF4EFE4))
+        static let onGreenSoft = Color(UIColor(hex: 0xDFE6D8))
+        static let greenInk = Color(UIColor(hex: 0x0A3F30))
+        static let red = Color(UIColor(hex: 0xC62828))
+        static let onRed = Color(UIColor(hex: 0xFFFFFF))
+        static let onRedSoft = Color(UIColor(hex: 0xFDE8E4))
+        static let redInk = Color(UIColor(hex: 0x8E1B1B))
+        /// The ring accent on the active hero.
+        static let gold = Color(UIColor(hex: 0xC9A558))
+    }
+
+    // MARK: - Type
+
+    /// Display serif for titles (Android's serif headline roles); scales
+    /// with Dynamic Type because it is built on a text style.
+    static func serif(_ style: Font.TextStyle, weight: Font.Weight = .medium) -> Font {
+        .system(style, design: .serif, weight: weight)
+    }
+
+    /// The small monospaced section label (Android labelSmall Monospace
+    /// Medium); pair with `.tracking(0.9)` and uppercased text.
+    static let label = Font.system(.caption2, design: .monospaced, weight: .medium)
 
     // MARK: - Appearance setting
 
@@ -71,6 +101,20 @@ enum Theme {
         UINavigationBar.appearance().standardAppearance = scrolled
         UINavigationBar.appearance().compactAppearance = scrolled
         UINavigationBar.appearance().scrollEdgeAppearance = edge
+
+        // Tab bar: card ground, hairline on top, soft-ink unselected items
+        // (the selected colour comes from the app's tint).
+        let tabs = UITabBarAppearance()
+        tabs.configureWithOpaqueBackground()
+        tabs.backgroundColor = uiDynamic(light: 0xFBF8F0, dark: 0x18221D)
+        tabs.shadowColor = uiDynamic(light: 0xE2DAC6, dark: 0x2C3A32)
+        let soft = uiDynamic(light: 0x51604F, dark: 0x94A093)
+        for item in [tabs.stackedLayoutAppearance, tabs.inlineLayoutAppearance, tabs.compactInlineLayoutAppearance] {
+            item.normal.iconColor = soft
+            item.normal.titleTextAttributes = [.foregroundColor: soft]
+        }
+        UITabBar.appearance().standardAppearance = tabs
+        UITabBar.appearance().scrollEdgeAppearance = tabs
     }
 
     // MARK: - Helpers

@@ -2,67 +2,50 @@ import SitrCore
 import SwiftUI
 
 /// The status home — green only when protection is PROVEN active; every
-/// red row carries its reason and the fix. SafeSearch is enforced only
+/// red state carries its reason and the fix. SafeSearch is enforced only
 /// through the opt-in DNS filter; without it the row says it is not
 /// available, stated, not hidden (threat-model T10). Sync state never
-/// appears here.
+/// appears here. The other screens are on the tab bar; About is the
+/// header's button.
 struct HomeStatusView: View {
     @EnvironmentObject var model: AppModel
     let attempt: (MutationKind, String, @escaping () -> Void) -> Void
     let attemptAction: (DelayAction, String, @escaping () -> Void) -> Void
     let attemptJoin: (@escaping () -> Void) -> Void
     let requirePin: (String, @escaping () -> Void) -> Void
+    /// Switches to the Screen Time tab.
+    let showScreenTime: () -> Void
 
     var body: some View {
-        List {
-            Section {
-                statusCard
-            }
-            .sitrRows()
+        let summary = ProtectionSummary(
+            blocker: model.blockerStatus, screenTime: model.screenTimeStatus,
+            dnsFilter: model.dnsFilterStatus, safariUpdating: model.safariUpdating)
+        SitrScreen {
+            header.padding(.bottom, 4)
+            hero(summary)
 
-            Section("Protections") {
-                blockerRow
-                screenTimeRow
-                #if SITR_DNS_FILTER
-                if model.dnsFilterStatus != .unavailable {
-                    NavigationLink {
-                        DnsFilterView(attempt: attempt)
-                    } label: {
-                        let value = DnsFilterText.rowValue(model.dnsFilterStatus)
-                        LabeledContent("DNS filter") {
-                            Text(value.text).foregroundStyle(value.color)
-                        }
-                    }
-                    .foregroundStyle(Theme.ink)
-                    .accessibilityIdentifier("home.dnsFilter")
-                }
-                #endif
-                safeSearchRow
-            }
-            .sitrRows()
+            let failing = summary.card == .failing
+            SectionLabel(
+                failing ? "Not enforced right now" : "Enforced on this device",
+                color: failing ? Theme.alert : Theme.inkSoft)
+            enforcedCard
 
-            Section {
-                NavigationLink("Filter categories") {
-                    CategoriesView(attempt: attempt)
+            SectionLabel("How this device is filtered")
+            safariCard
+            #if SITR_DNS_FILTER
+            if model.dnsFilterStatus != .unavailable {
+                NavCard(
+                    icon: "network", title: "DNS filter",
+                    subtitle: DnsFilterText.rowValue(model.dnsFilterStatus).text,
+                    warning: model.dnsFilterStatus.isFailing || model.dnsFilterStatus == .noResolver
+                ) {
+                    DnsFilterView(attempt: attempt)
                 }
-                NavigationLink("Allow & block lists") {
-                    ListsView(attempt: attempt)
-                }
-                NavigationLink("Sitr Family") {
-                    HouseholdView(attempt: attempt, attemptAction: attemptAction, attemptJoin: attemptJoin, requirePin: requirePin)
-                }
-                NavigationLink("Wait before loosening") {
-                    DelaySettingsView(attemptAction: attemptAction)
-                }
-                NavigationLink("About & privacy") {
-                    SettingsAboutView()
-                }
+                .accessibilityIdentifier("home.dnsFilter")
             }
-            .foregroundStyle(Theme.ink)
-            .sitrRows()
+            #endif
+            screenTimeCard
         }
-        .navigationTitle("Sitr")
-        .sitrScreenBackground()
         .refreshable { await model.refreshStatus() }
         .task { await model.refreshStatus() }
         .onReceive(NotificationCenter.default.publisher(for: DnsFilterController.statusDidChange)) { note in
@@ -86,268 +69,237 @@ struct HomeStatusView: View {
         }
     }
 
-    /// Enforced only by the DNS filter (safesearch-hosts.json).
-    @ViewBuilder private var safeSearchRow: some View {
-        let s = model.dnsFilterStatus
-        LabeledContent("SafeSearch") {
-            switch s {
-            case .unavailable:
-                Text("not available on iOS").foregroundStyle(Theme.inkSoft)
-            case .off:
-                Text("not available on iOS without the DNS filter").foregroundStyle(Theme.inkSoft)
-            case .starting:
-                Text("starting with the DNS filter").foregroundStyle(Theme.inkSoft)
-            case .on, .noResolver:
-                Text("enforced by the DNS filter").foregroundStyle(Theme.green)
-            case .switchedOff, .removed, .otherVPN, .stopped:
-                Text("not enforced — the DNS filter is off").foregroundStyle(Theme.alert)
-            }
+    /// SafeSearch and YouTube Restricted Mode: enforced only by the DNS
+    /// filter (safesearch-hosts.json). The detail says why when they are not.
+    static func safeSearch(_ s: DnsFilterStatus) -> (enforced: Bool, detail: String, failing: Bool) {
+        switch s {
+        case .unavailable: return (false, "not available on iOS", false)
+        case .off: return (false, "not available on iOS without the DNS filter", false)
+        case .starting: return (false, "starting with the DNS filter", false)
+        case .on, .noResolver: return (true, "Google, Bing, DuckDuckGo", false)
+        case .switchedOff, .removed, .otherVPN, .stopped:
+            return (false, "not enforced — the DNS filter is off", true)
         }
-        .foregroundStyle(Theme.ink)
     }
 
-    @ViewBuilder private var statusCard: some View {
-        let summary = ProtectionSummary(
-            blocker: model.blockerStatus, screenTime: model.screenTimeStatus,
-            dnsFilter: model.dnsFilterStatus, safariUpdating: model.safariUpdating)
-        // Wanted, not merely running: the card is green only once it is
-        // proven on (or fails closed), so this never claims Safari-only
-        // while the filter forwards lookups.
-        let dnsOn = model.dnsFilterStatus.isWanted
-        VStack(alignment: .leading, spacing: 6) {
-            switch summary.card {
-            case .active:
-                Label("Protection active", systemImage: "checkmark.shield.fill")
-                    .font(.title3.bold())
-                    .foregroundStyle(Theme.green)
-                    // Stable handle for the smoke test — the assertion
-                    // must not depend on user-facing wording.
-                    .accessibilityIdentifier("status.active")
-                // In a household the encrypted household blob is synced
-                // (docs/data-flow.md), so "nothing leaves" would be false.
-                // With the DNS filter on, allowed lookups still go to the
-                // network's DNS in the clear, so say where they go and what Sitr sends.
-                Text(Self.activeLine(household: model.settings.household != nil, dnsFilterOn: dnsOn))
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.inkSoft)
-            case .noResolver:
-                Label("Sites can't load on this network", systemImage: "exclamationmark.shield")
-                    .font(.title3.bold())
-                    .foregroundStyle(Theme.gold)
-                    .accessibilityIdentifier("status.noResolver")
-                Text("The DNS filter is on but could not read this network's DNS server, so it blocks lookups rather than let them through unfiltered, except for about two seconds during each new try. It keeps trying for about 16 minutes, and after that only when the network changes. To use this network without it, open the DNS filter row below and turn the filter off.")
-                    .font(.subheadline)
+    // MARK: - Header
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Image(decorative: "SitrMark")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 30, height: 30)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Sitr")
+                    .font(Theme.serif(.title, weight: .semibold))
                     .foregroundStyle(Theme.ink)
-            case .dnsStarting:
-                Label("DNS filter starting…", systemImage: "shield")
-                    .font(.title3.bold())
+                    .accessibilityAddTraits(.isHeader)
+                Text("سِتْر")
+                    .font(.title2)
                     .foregroundStyle(Theme.inkSoft)
-                    .accessibilityIdentifier("status.starting")
-                Text("Safari filtering is on. The DNS filter is starting; this turns green once iOS reports it running.")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.inkSoft)
-            case .safariUpdating:
-                // Saved already; Safari is compiling. Not green (not yet
-                // proven), not red (nothing failed).
-                Label("Updating Safari rules…", systemImage: "arrow.triangle.2.circlepath")
-                    .font(.title3.bold())
-                    .foregroundStyle(Theme.inkSoft)
-                    .accessibilityIdentifier("status.updating")
-                Text(SafariUpdatingText.line(dnsFilterOn: model.dnsFilterStatus == .on))
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.inkSoft)
-            case .failing:
-                Label("PROTECTION INACTIVE", systemImage: "exclamationmark.shield.fill")
-                    .font(.title3.bold())
-                    .foregroundStyle(Theme.alert)
-                    .accessibilityIdentifier("status.inactive")
-                // Say which protection failed: with Safari filtering fine and
-                // only Screen Time revoked, this card used to read
-                // "PROTECTION INACTIVE — Safari filtering enforced". A Safari
-                // update in progress shows on the Safari row, not here.
-                Text(
-                    summary.blockerOK
-                        ? (model.dnsFilterStatus.isFailing
-                            ? "The DNS filter is not running: \(DnsFilterText.cardReason(model.dnsFilterStatus)). Open the DNS filter row below to turn it back on or stop using it."
-                            : "Screen Time access was revoked. Open the Screen Time row below to restore it or stop using it.")
-                        : StatusModel.describe(model.blockerStatus)
-                            + (model.blockerStatus == .stale
-                                ? model.reloadError.map { "\nSafari said: \($0)" } ?? "" : "")
-                )
-                .font(.subheadline)
-                .foregroundStyle(Theme.ink)
+            }
+            Spacer(minLength: 8)
+            NavigationLink {
+                SettingsAboutView(attemptAction: attemptAction)
+            } label: {
+                Image(systemName: "info.circle")
+                    .font(.title3)
+                    .foregroundStyle(Theme.ink)
+                    .frame(width: 48, height: 48)
+                    .background(Theme.card, in: Circle())
+                    .overlay(Circle().strokeBorder(Theme.hairline, lineWidth: 1))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("About & privacy")
+        }
+    }
+
+    // MARK: - Hero
+
+    @ViewBuilder private func hero(_ summary: ProtectionSummary) -> some View {
+        switch summary.card {
+        case .active:
+            HeroCard(container: Theme.Hero.green, content: Theme.Hero.onGreen, goldRing: true) {
+                IconBadge("lock.fill", tint: Theme.Hero.onGreen, large: true)
+                VStack(alignment: .leading, spacing: 10) {
+                    HeroText("Protection active", body: "Browse clean. Stay private.", bodyColor: Theme.Hero.onGreenSoft)
+                    // In a household the encrypted household blob is synced
+                    // (docs/data-flow.md), so "nothing leaves" would be false.
+                    // With the DNS filter on, allowed lookups still go to the
+                    // network's DNS in the clear, so say where they go and what
+                    // Sitr sends. Wanted, not merely running: the card is green
+                    // only once it is proven on (or fails closed).
+                    Text(Self.activeLine(household: model.settings.household != nil, dnsFilterOn: model.dnsFilterStatus.isWanted))
+                        .font(.footnote)
+                        .foregroundStyle(Theme.Hero.onGreenSoft)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            // Stable handle for the smoke test — the assertion must not
+            // depend on user-facing wording.
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("status.active")
+        case .failing:
+            HeroCard(container: Theme.Hero.red, content: Theme.Hero.onRed) {
+                IconBadge("lock.open.fill", tint: Theme.Hero.onRed, large: true)
+                HeroText("Protection inactive", body: failingReason(summary), bodyColor: Theme.Hero.onRedSoft)
                 if model.blockerStatus == .stale, !model.safariUpdating {
-                    Button("Fix — reload rules") {
+                    HeroButton(
+                        "Fix — reload rules", icon: "arrow.clockwise",
+                        container: Theme.Hero.onRed, content: Theme.Hero.redInk
+                    ) {
                         Task { await model.mutate { _ in } }
                     }
                 }
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("status.inactive")
+        case .noResolver:
+            quietHero(
+                icon: "exclamationmark.shield", tint: Theme.gold,
+                title: "Sites can't load on this network",
+                text: "The DNS filter is on but could not read this network's DNS server, so it blocks lookups rather than let them through unfiltered, except for about two seconds during each new try. It keeps trying for about 16 minutes, and after that only when the network changes. To use this network without it, open the DNS filter row below and turn the filter off.",
+                id: "status.noResolver")
+        case .dnsStarting:
+            quietHero(
+                icon: "shield", tint: Theme.inkSoft, title: "DNS filter starting…",
+                text: "Safari filtering is on. The DNS filter is starting; this turns green once iOS reports it running.",
+                id: "status.starting")
+        case .safariUpdating:
+            // Saved already; Safari is compiling. Not green (not yet
+            // proven), not red (nothing failed).
+            quietHero(
+                icon: "arrow.triangle.2.circlepath", tint: Theme.inkSoft, title: "Updating Safari rules…",
+                text: SafariUpdatingText.line(dnsFilterOn: model.dnsFilterStatus == .on),
+                id: "status.updating")
         }
-        .padding(.vertical, 4)
     }
 
-    @ViewBuilder private var blockerRow: some View {
-        LabeledContent("Safari filtering") {
-            switch model.blockerStatus {
-            case _ where model.safariUpdating && (model.blockerStatus == .active || model.blockerStatus == .stale):
-                Text("updating rules…").foregroundStyle(Theme.inkSoft)
-            case .active:
-                Text("enforced").foregroundStyle(Theme.green)
-            case .stale:
-                Text("needs reload").foregroundStyle(Theme.alert)
-            case .disabled:
-                Text("off — enable in Settings").foregroundStyle(Theme.alert)
-            case .unknown:
-                Text("unverified").foregroundStyle(Theme.alert)
-            }
+    /// Neither green nor red, and no rings (Android's "Filtering is off").
+    private func quietHero(icon: String, tint: Color, title: String, text: String, id: String) -> some View {
+        HeroCard(container: Theme.paper2, content: Theme.ink, rings: false) {
+            IconBadge(icon, tint: tint, large: true)
+            HeroText(title, body: text, bodyColor: Theme.ink)
         }
-        .foregroundStyle(Theme.ink)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(id)
     }
 
-    @ViewBuilder private var screenTimeRow: some View {
-        screenTimeRowContent.foregroundStyle(Theme.ink)
+    /// Say which protection failed: with Safari filtering fine and only
+    /// Screen Time revoked, this card used to read "PROTECTION INACTIVE —
+    /// Safari filtering enforced". A Safari update in progress shows on
+    /// the Safari card, not here.
+    private func failingReason(_ summary: ProtectionSummary) -> String {
+        guard summary.blockerOK else {
+            return StatusModel.describe(model.blockerStatus)
+                + (model.blockerStatus == .stale
+                    ? model.reloadError.map { "\nSafari said: \($0)" } ?? "" : "")
+        }
+        return model.dnsFilterStatus.isFailing
+            ? "The DNS filter is not running: \(DnsFilterText.cardReason(model.dnsFilterStatus)). Open the DNS filter row below to turn it back on or stop using it."
+            : "Screen Time access was revoked. Open the Screen Time row below to restore it or stop using it."
     }
 
-    @ViewBuilder private var screenTimeRowContent: some View {
-        switch model.screenTimeStatus {
-        case .off:
-            NavigationLink {
-                ScreenTimeSetupView(attempt: attempt)
-            } label: {
-                LabeledContent("Screen Time filter") {
-                    Text("off — optional").foregroundStyle(Theme.inkSoft)
-                }
-            }
-        case .active(let mode):
-            // A link like the other states: this row is the only way back
-            // to the screen that can switch the filter off again.
-            NavigationLink {
-                ScreenTimeSetupView(attempt: attempt)
-            } label: {
-                LabeledContent("Screen Time filter") {
-                    Text("enforced (\(mode))").foregroundStyle(Theme.green)
-                }
-            }
-        case .revoked:
-            NavigationLink {
-                ScreenTimeSetupView(attempt: attempt)
-            } label: {
-                LabeledContent("Screen Time filter") {
-                    Text("authorization revoked — tap to fix")
-                        .foregroundStyle(Theme.alert)
-                }
-            }
-        case .unavailable:
-            LabeledContent("Screen Time filter") {
-                Text("unavailable in this build").foregroundStyle(Theme.inkSoft)
-            }
+    // MARK: - Enforced on this device
+
+    private var enforcedCard: some View {
+        // Adult, gambling and dating: whatever the Safari blocker enforces
+        // (gambling and dating are always on, like adult).
+        let safari = model.blockerStatus == .active
+        let search = Self.safeSearch(model.dnsFilterStatus)
+        return SitrCard(padding: EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16), spacing: 0) {
+            ProtectionRow(icon: "eye.slash", label: "Adult content blocking", enforced: safari)
+            RowDivider()
+            ProtectionRow(
+                icon: "magnifyingglass", label: "SafeSearch", detail: search.detail,
+                detailColor: search.failing ? Theme.alert : Theme.inkSoft, enforced: search.enforced)
+            RowDivider()
+            ProtectionRow(icon: "play.rectangle", label: "YouTube Restricted Mode", enforced: search.enforced)
+            RowDivider()
+            ProtectionRow(icon: "dice", label: "Gambling", enforced: safari)
+            RowDivider()
+            ProtectionRow(icon: "heart", label: "Dating", enforced: safari)
         }
+    }
+
+    // MARK: - How this device is filtered
+
+    private var safariStatus: (text: String, color: Color, ok: Bool) {
+        switch model.blockerStatus {
+        case _ where model.safariUpdating && (model.blockerStatus == .active || model.blockerStatus == .stale):
+            return ("updating rules…", Theme.inkSoft, true)
+        case .active: return ("enforced", Theme.green, true)
+        case .stale: return ("needs reload", Theme.alert, false)
+        case .disabled: return ("off — enable in Settings", Theme.alert, false)
+        case .unknown: return ("unverified", Theme.alert, false)
+        }
+    }
+
+    private var safariCard: some View {
+        let status = safariStatus
+        return SitrCard(
+            borderColor: status.ok ? Theme.hairline : Theme.alert.opacity(0.45),
+            padding: EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16)
+        ) {
+            HStack(spacing: 12) {
+                IconBadge("safari", tint: status.ok ? Theme.green : Theme.alert)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Safari filtering").font(.body.weight(.medium)).foregroundStyle(Theme.ink)
+                    Text(status.text).font(.footnote).foregroundStyle(status.color)
+                }
+            }
+            .frame(minHeight: 40)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private var screenTimeCard: some View {
+        let (subtitle, warning): (String, Bool) = {
+            switch model.screenTimeStatus {
+            case .off: return ("off — optional", false)
+            case .active(let mode): return ("enforced (\(mode))", false)
+            case .revoked: return ("authorization revoked — tap to fix", true)
+            case .unavailable: return ("unavailable in this build", false)
+            }
+        }()
+        return NavCard(
+            icon: "hourglass", title: "Screen Time filter", subtitle: subtitle, warning: warning,
+            action: showScreenTime)
     }
 }
 
-/// Screen Time opt-in with the two modes plainly compared — individual is
-/// friction the owner can undo; child mode is the real tamper story.
-struct ScreenTimeSetupView: View {
-    @EnvironmentObject var model: AppModel
-    let attempt: (MutationKind, String, @escaping () -> Void) -> Void
-    @State private var working = false
+/// One protection: what it is, and whether it is enforced right now. The
+/// label wraps; the status word never does.
+private struct ProtectionRow: View {
+    let icon: String
+    let label: String
+    var detail: String?
+    var detailColor = Theme.inkSoft
+    let enforced: Bool
 
     var body: some View {
-        List {
-            Section {
-                Text(
-                    """
-                    Screen Time extends filtering beyond Safari to other \
-                    browsers, using Apple's adult filter plus the first \
-                    \(ScreenTimeController.domainCap) sites on your block lists. \
-                    Sitr's gambling and dating lists are too large for it, so \
-                    Screen Time does not carry those categories. It is \
-                    optional — the Safari blocker works without it.
-                    """
-                    + (DnsFilterText.available
-                        ? " Gambling and dating are filtered in Safari, and in other apps while the DNS filter is on."
-                        : " Those categories are filtered in Safari only.")
-                )
-                .foregroundStyle(Theme.ink)
-            }
-            .sitrRows()
-            Section("Choose a mode") {
-                Button("Protect this device (mine)") {
-                    enable(child: false)
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.body.weight(.light))
+                .foregroundStyle(Theme.inkSoft)
+                .frame(width: 24)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label).font(.body).foregroundStyle(Theme.ink)
+                if let detail {
+                    Text(detail).font(.footnote).foregroundStyle(detailColor)
                 }
-                Text(
-                    "You can revoke this yourself in Settings — it adds "
-                        + "friction, not a lock.")
-                    .font(.caption).foregroundStyle(Theme.inkSoft)
-                Button("Protect a child's device (Family Sharing)") {
-                    enable(child: true)
-                }
-                Text(
-                    "Enabling and disabling require parent approval — the "
-                        + "strongest protection iOS offers.")
-                    .font(.caption).foregroundStyle(Theme.inkSoft)
             }
-            .sitrRows()
-            if case .active("child") = model.screenTimeStatus {
-                Section {
-                    Text(
-                        "To turn this off, remove Sitr's Screen Time access in iOS "
-                            + "Settings. On a child's device that needs the parent's approval.")
-                        .font(.caption).foregroundStyle(Theme.inkSoft)
-                }
-                .sitrRows()
-            }
-            // Shown while active AND while revoked: after the user revokes
-            // access in iOS Settings this is the only way to tell Sitr the
-            // filter is no longer wanted — without it Home stayed red for
-            // good. Switching it off loosens protection, so it takes the
-            // same gate as switching a category off (refused on a child
-            // device, PIN when one is set).
-            if canSwitchOffHere {
-                Section {
-                    Button(
-                        model.screenTimeStatus == .revoked
-                            ? "Stop using Screen Time filtering"
-                            : "Turn Screen Time filtering off",
-                        role: .destructive
-                    ) {
-                        attempt(.disableCategory, "Turn off Screen Time filtering") {
-                            ScreenTimeController.disable()
-                            Task { await model.refreshStatus() }
-                        }
-                    }
-                }
-                .sitrRows()
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            StatusWord(
+                enforced ? "Enforced" : "Off", ok: enforced,
+                color: enforced ? Theme.green : Theme.inkSoft)
         }
-        .navigationTitle("Screen Time")
-        .sitrScreenBackground()
-        .disabled(working)
-    }
-
-    /// Child mode is ended in iOS Settings, where it needs the parent's
-    /// approval — an in-app switch would be a way around exactly that.
-    /// Once access HAS been revoked there, the button below only tells
-    /// Sitr to stop expecting it.
-    private var canSwitchOffHere: Bool {
-        switch model.screenTimeStatus {
-        case .revoked: return true
-        case .active(let mode): return mode != "child"
-        case .off, .unavailable: return false
-        }
-    }
-
-    private func enable(child: Bool) {
-        working = true
-        Task {
-            if let error = await ScreenTimeController.enable(
-                child: child, settings: model.settings)
-            {
-                model.lastError = error
-            }
-            await model.refreshStatus()
-            working = false
-        }
+        .padding(.vertical, 6)
+        .frame(minHeight: 48)
+        .accessibilityElement(children: .combine)
     }
 }
 

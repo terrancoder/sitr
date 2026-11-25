@@ -106,50 +106,26 @@ enum DnsFilterText {
 /// VPN prompt, and the limits.
 struct DnsFilterAboutText: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             ForEach(DnsFilterText.disclosure, id: \.heading) { part in
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(part.heading).font(.headline).foregroundStyle(Theme.ink)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(part.body).foregroundStyle(Theme.ink)
+                    CardTitle(part.heading)
+                    Text(part.body).font(.subheadline).foregroundStyle(Theme.ink)
                 }
             }
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Limits").font(.headline).foregroundStyle(Theme.ink)
-                    .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 6) {
+                CardTitle("Limits")
                 ForEach(DnsFilterText.limits, id: \.self) { limit in
-                    Text("• \(limit)").foregroundStyle(Theme.ink)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("•").accessibilityHidden(true)
+                        Text(limit)
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.ink)
                 }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.vertical, 4)
-    }
-}
-
-/// A disclosure row whose chevron matches the navigation rows' (small,
-/// grey) instead of the default bold, tinted one.
-struct SitrDisclosureStyle: DisclosureGroupStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button {
-                withAnimation { configuration.isExpanded.toggle() }
-            } label: {
-                HStack {
-                    configuration.label
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Color(uiColor: .tertiaryLabel))
-                        .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
-                        .accessibilityHidden(true)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityValue(configuration.isExpanded ? "Expanded" : "Collapsed")
-            if configuration.isExpanded { configuration.content }
-        }
     }
 }
 
@@ -161,27 +137,13 @@ struct DnsFilterDisclosureSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    DnsFilterAboutText()
-                }
-                .sitrRows()
-                Section {
-                    Button(action: onTurnOn) {
-                        Text("Turn on").bold().frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
+            SitrScreen(title: "DNS filter", spacing: 14) {
+                SitrCard(spacing: 0) { DnsFilterAboutText() }
+                PrimaryButton("Turn on", action: onTurnOn)
                     .accessibilityIdentifier("dnsfilter.disclosure.turnOn")
-                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                     .accessibilityHint("iOS then asks permission to add the VPN configuration.")
-                    Text("Next, iOS asks permission to add a VPN configuration named \"Sitr DNS filter\".")
-                        .font(.caption).foregroundStyle(Theme.inkSoft)
-                }
-                .sitrRows()
+                Note("Next, iOS asks permission to add a VPN configuration named \"Sitr DNS filter\".")
             }
-            .navigationTitle("DNS filter")
-            .navigationBarTitleDisplayMode(.inline)
-            .sitrScreenBackground()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Not now", action: onCancel)
@@ -202,42 +164,31 @@ struct DnsFilterView: View {
     let attempt: (MutationKind, String, @escaping () -> Void) -> Void
     @State private var showDisclosure = false
     @State private var working = false
+    @State private var aboutOpen = false
 
     private var status: DnsFilterStatus { model.dnsFilterStatus }
 
     var body: some View {
-        List {
-            Section {
-                let value = DnsFilterText.rowValue(status)
-                LabeledContent("DNS filter") {
-                    Text(value.text).foregroundStyle(value.color)
-                }
-                .foregroundStyle(Theme.ink)
-                .accessibilityIdentifier("dnsfilter.status")
-                Text(DnsFilterText.detail(status))
-                    .foregroundStyle(status.isFailing ? Theme.alert : Theme.ink)
-            }
-            .sitrRows()
+        SitrScreen(title: "DNS filter", spacing: 14) {
+            statusHero
 
-            Section {
-                switch status {
-                case .unavailable, .off:
-                    Button("Turn on the DNS filter…") { beginTurnOn() }
-                        .accessibilityHint("Shows what the filter does before iOS asks permission.")
-                case .on, .starting, .noResolver:
-                    Button("Turn off the DNS filter", role: .destructive) { turnOff() }
-                case .switchedOff, .removed, .otherVPN, .stopped:
-                    Button("Turn the DNS filter back on") { beginTurnOn() }
-                    // Someone who switched it off on purpose must be able to
-                    // tell Sitr so, with the same gate as turning it off.
-                    Button("Stop using the DNS filter", role: .destructive) { turnOff() }
-                }
+            switch status {
+            case .unavailable, .off:
+                PrimaryButton("Turn on the DNS filter…") { beginTurnOn() }
+                    .accessibilityHint("Shows what the filter does before iOS asks permission.")
+            case .on, .starting, .noResolver:
+                SecondaryButton("Turn off the DNS filter", role: .destructive) { turnOff() }
+            case .switchedOff, .removed, .otherVPN, .stopped:
+                PrimaryButton("Turn the DNS filter back on") { beginTurnOn() }
+                // Someone who switched it off on purpose must be able to
+                // tell Sitr so, with the same gate as turning it off.
+                SecondaryButton("Stop using the DNS filter", role: .destructive) { turnOff() }
             }
-            .sitrRows()
 
             if status.isWanted {
-                Section("Encrypted DNS") {
-                    Toggle(
+                SectionLabel("Encrypted DNS")
+                SitrCard(padding: EdgeInsets(top: 6, leading: 16, bottom: 16, trailing: 16)) {
+                    SwitchRow(
                         DnsFilterText.dohTitle,
                         isOn: .init(
                             get: { model.settings.optionalOn.contains("doh") },
@@ -254,34 +205,27 @@ struct DnsFilterView: View {
                                 } else {
                                     attempt(.disableCategory, "Turn off \(DnsFilterText.dohTitle)", set)
                                 }
-                            })
-                    )
-                    .foregroundStyle(Theme.ink)
-                    Text(DnsFilterText.dohNote).font(.caption).foregroundStyle(Theme.inkSoft)
+                            }),
+                        strong: true)
+                    Note(DnsFilterText.dohNote)
                 }
-                .sitrRows()
             }
 
-            Section {
-                DisclosureGroup {
-                    DnsFilterAboutText()
-                } label: {
-                    Text("About the DNS filter").foregroundStyle(Theme.ink)
-                }
-                .disclosureGroupStyle(SitrDisclosureStyle())
+            SectionLabel("About")
+            SectionToggle(
+                icon: "info.circle", title: "About the DNS filter",
+                summary: "What it does, what it sees, and its limits", isExpanded: $aboutOpen)
+            if aboutOpen {
+                SitrCard(spacing: 0) { DnsFilterAboutText() }
             }
-            .sitrRows()
 
-            #if DEBUG && SITR_DNS_FILTER
-                Section("Debug builds only") {
-                    NavigationLink("Diagnostics") { DnsFilterDebugView() }
-                        .foregroundStyle(Theme.ink)
+            #if DEBUG
+                SectionLabel("Debug builds only")
+                NavCard(icon: "stethoscope", title: "Diagnostics", subtitle: "The tunnel's diagnostics file") {
+                    DnsFilterDebugView()
                 }
-                .sitrRows()
             #endif
         }
-        .navigationTitle("DNS filter")
-        .sitrScreenBackground()
         .disabled(working)
         .task { await model.refreshDnsFilter() }
         .onReceive(NotificationCenter.default.publisher(for: DnsFilterController.statusDidChange)) { note in
@@ -299,6 +243,51 @@ struct DnsFilterView: View {
             .sitrAppearance()
             .tint(Theme.green)
         }
+    }
+
+    /// On: green hero. Not running although wanted: red. Otherwise quiet
+    /// (no rings); a network whose DNS server cannot be read gets a gold
+    /// badge and Home's wording for it.
+    @ViewBuilder private var statusHero: some View {
+        Group {
+            if status == .on {
+                HeroCard(container: Theme.Hero.green, content: Theme.Hero.onGreen, goldRing: true) {
+                    IconBadge("checkmark.shield.fill", tint: Theme.Hero.onGreen, large: true)
+                    HeroText("DNS filter is on", body: heroBody, bodyColor: Theme.Hero.onGreenSoft)
+                }
+            } else if status.isFailing {
+                HeroCard(container: Theme.Hero.red, content: Theme.Hero.onRed) {
+                    IconBadge("exclamationmark.shield.fill", tint: Theme.Hero.onRed, large: true)
+                    HeroText("DNS filter is not running", body: DnsFilterText.detail(status), bodyColor: Theme.Hero.onRedSoft)
+                }
+            } else {
+                let title: String = {
+                    switch status {
+                    case .starting: return "DNS filter starting…"
+                    case .noResolver: return "Sites can't load on this network"
+                    default: return "DNS filter is off"
+                    }
+                }()
+                HeroCard(container: Theme.paper2, content: Theme.ink, rings: false) {
+                    IconBadge(
+                        status == .noResolver ? "exclamationmark.shield" : "network",
+                        tint: status == .noResolver ? Theme.gold : Theme.inkSoft, large: true)
+                    HeroText(title, body: heroBody, bodyColor: Theme.ink)
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("dnsfilter.status")
+    }
+
+    /// The hero's title already says "on" / "off" / "starting", so the
+    /// detail's opening one-word sentence would only repeat it.
+    private var heroBody: String {
+        let d = DnsFilterText.detail(status)
+        for word in ["Off. ", "On. ", "Starting. "] where d.hasPrefix(word) {
+            return String(d.dropFirst(word.count))
+        }
+        return d
     }
 
     /// The disclosure comes first whenever iOS would ask permission.

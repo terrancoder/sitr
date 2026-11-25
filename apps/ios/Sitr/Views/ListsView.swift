@@ -10,133 +10,102 @@ struct ListsView: View {
 
     @State private var allowInput = ""
     @State private var blockInput = ""
-    @State private var inputError: String?
+    @State private var allowError: String?
+    @State private var blockError: String?
 
+    /// What an allow entry can and cannot open; also under the household allow list.
     static let allowExplainer =
-        "An allowed site opens even when a category blocks it, except sites on the adult list: those stay blocked."
+        "An allowed site opens past a media switch or an optional list. It never opens a site on the adult, gambling or dating list."
+    static let intro =
+        "These lists apply on this device only and never leave it. If a site is in both lists, the allow entry wins. "
+        + "Household lists are managed on the Family tab. " + allowExplainer
+
+    /// An Add with nothing typed (Android's text).
+    static let emptyEntry = "Type a domain, for example example.com"
 
     /// The Add button's check: the normalized domain, or the message to show.
     static func addCheck(_ input: String, in domains: [String]) -> Result<String, SitrError> {
-        DomainInput.normalize(input).flatMap {
+        if input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .failure(SitrError(emptyEntry)) }
+        return DomainInput.normalize(input).flatMap {
             domains.contains($0) ? .failure(SitrError("Already in the list.")) : .success($0)
         }
     }
 
     var body: some View {
-        List {
-            if model.safariUpdating {
-                Section {
-                    Label("Updating Safari rules…", systemImage: "arrow.triangle.2.circlepath")
-                        .foregroundStyle(Theme.ink)
-                    Text(SafariUpdatingText.line(dnsFilterOn: model.dnsFilterStatus == .on))
-                        .font(.caption).foregroundStyle(Theme.inkSoft)
-                }
-                .sitrRows()
-            }
-            Section("Always allow these sites") {
-                editor(
-                    input: $allowInput,
-                    domains: model.settings.userAllow,
-                    onAdd: { domain in
-                        if let refusal = model.allowRefusal(domain) {
-                            inputError = refusal
-                            return
-                        }
-                        attempt(.addDeviceAllowRule, "Allow \(domain)") {
-                            Task { await model.addDeviceDomain(allow: true, domain: domain) }
-                            allowInput = ""
-                        }
-                    },
-                    onRemove: { domain in
-                        attempt(.removeDeviceAllowRule, "") {
-                            Task { await model.removeDeviceDomain(allow: true, domain: domain) }
-                        }
+        SitrScreen(title: "Allow & block lists") {
+            Text(Self.intro)
+                .font(.subheadline)
+                .foregroundStyle(Theme.inkSoft)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 6)
+            DomainListEditor(
+                title: "Always allow these sites", tone: .allow,
+                domains: model.settings.userAllow, input: $allowInput, error: $allowError,
+                onAdd: {
+                    guard let domain = check(allowInput, in: model.settings.userAllow, error: $allowError)
+                    else { return }
+                    if let refusal = model.allowRefusal(domain) {
+                        allowError = refusal
+                        return
                     }
-                )
-                Text(Self.allowExplainer).font(.caption).foregroundStyle(Theme.inkSoft)
-            }
-            .sitrRows()
-            Section("Always block these sites") {
-                editor(
-                    input: $blockInput,
-                    domains: model.settings.userBlock,
-                    onAdd: { domain in
-                        attempt(.addDeviceBlockRule, "") {
-                            Task { await model.addDeviceDomain(allow: false, domain: domain) }
-                            blockInput = ""
-                        }
-                    },
-                    onRemove: { domain in
-                        attempt(.removeDeviceBlockRule, "Unblock \(domain)") {
-                            Task { await model.removeDeviceDomain(allow: false, domain: domain) }
-                        }
+                    attempt(.addDeviceAllowRule, "Allow \(domain)") {
+                        Task { await model.addDeviceDomain(allow: true, domain: domain) }
+                        allowInput = ""
                     }
-                )
-                Text("If a site is in both lists, the allow entry wins.")
-                    .font(.caption).foregroundStyle(Theme.inkSoft)
-            }
-            .sitrRows()
-            if let inputError {
-                Section {
-                    Text(inputError).foregroundStyle(Theme.alert).font(.caption)
-                    if inputError == AdultList.refusal {
-                        Link("Report a wrongly blocked site", destination: SupportLinks.unblockRequest)
+                },
+                onRemove: { domain in
+                    attempt(.removeDeviceAllowRule, "") {
+                        Task { await model.removeDeviceDomain(allow: true, domain: domain) }
                     }
                 }
-                .sitrRows()
-            }
+            )
+            DomainListEditor(
+                title: "Always block these sites", tone: .block,
+                domains: model.settings.userBlock, input: $blockInput, error: $blockError,
+                onAdd: {
+                    guard let domain = check(blockInput, in: model.settings.userBlock, error: $blockError)
+                    else { return }
+                    attempt(.addDeviceBlockRule, "") {
+                        Task { await model.addDeviceDomain(allow: false, domain: domain) }
+                        blockInput = ""
+                    }
+                },
+                onRemove: { domain in
+                    attempt(.removeDeviceBlockRule, "Unblock \(domain)") {
+                        Task { await model.removeDeviceDomain(allow: false, domain: domain) }
+                    }
+                }
+            )
             // Support links only — they change nothing here, so no gate
             // or PIN, and they carry no domain or setting from the app.
-            Section("Report a site") {
-                Link("Ask to block a site", destination: SupportLinks.blockRequest)
-                Link("Report a wrongly blocked site", destination: SupportLinks.unblockRequest)
-                Link("Email instead", destination: SupportLinks.email)
-                Text(
-                    "These open GitHub or your mail app. A GitHub report is public and needs a GitHub account. Sitr itself sends nothing."
+            SitrCard(spacing: 6) {
+                CardTitle("Report a site")
+                Note(
+                    "Something that should be blocked, or blocked by mistake? These open GitHub or your mail app. A GitHub report is public and needs a GitHub account. Sitr itself sends nothing."
                 )
-                .font(.caption).foregroundStyle(Theme.inkSoft)
+                .padding(.bottom, 4)
+                RowDivider()
+                LinkRow("Ask to block a site", url: SupportLinks.blockRequest)
+                RowDivider()
+                LinkRow("Report a wrongly blocked site", url: SupportLinks.unblockRequest)
+                RowDivider()
+                LinkRow("Email instead", systemImage: "envelope", url: SupportLinks.email)
             }
-            .sitrRows()
         }
-        .navigationTitle("Allow & block lists")
-        .sitrScreenBackground()
+        .overlay(alignment: .top) {
+            if model.safariUpdating { SafariUpdatingCapsule(dnsFilterOn: model.dnsFilterStatus == .on) }
+        }
     }
 
-    @ViewBuilder
-    private func editor(
-        input: Binding<String>,
-        domains: [String],
-        onAdd: @escaping (String) -> Void,
-        onRemove: @escaping (String) -> Void
-    ) -> some View {
-        HStack {
-            TextField("example.com", text: input)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .foregroundStyle(Theme.ink)
-            Button("Add") {
-                switch Self.addCheck(input.wrappedValue, in: domains) {
-                case .failure(let error):
-                    inputError = error.message
-                case .success(let domain):
-                    inputError = nil
-                    onAdd(domain)
-                }
-            }
-        }
-        // The separator otherwise aligns to the first Text in the row —
-        // the "Add" label, since a TextField isn't one — leaving a stub.
-        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-        ForEach(domains, id: \.self) { domain in
-            HStack {
-                Text(domain).foregroundStyle(Theme.ink)
-                Spacer()
-                Button("Remove", role: .destructive) { onRemove(domain) }
-                    .buttonStyle(.borderless)
-            }
-        }
-        if domains.isEmpty {
-            Text("None yet.").foregroundStyle(Theme.inkSoft).font(.caption)
+    /// Runs `addCheck`; on failure shows its message and returns nil.
+    private func check(_ input: String, in domains: [String], error: Binding<String?>) -> String? {
+        switch Self.addCheck(input, in: domains) {
+        case .failure(let e):
+            error.wrappedValue = e.message
+            return nil
+        case .success(let domain):
+            error.wrappedValue = nil
+            return domain
         }
     }
 }

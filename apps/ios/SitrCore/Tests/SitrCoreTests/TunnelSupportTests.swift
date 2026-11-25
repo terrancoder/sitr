@@ -45,6 +45,38 @@ private func tamperedCopy(_ file: String) throws -> URL {
         #expect(b.skipped == ["x-media.domains"])
     }
 
+    /// Strict Search (Android SitrApp.rebuildEngine): off by default; on, it
+    /// blocks the result-image hosts in the static layer, so an allow entry
+    /// on the host or a parent opens it again.
+    @Test func strictSearchFollowsTheSwitchBelowTheAllows() throws {
+        let b = try bundle()
+        #expect(b.sets[BlocklistBundle.strictSearchList]?.contains("imgs.search.brave.com") == true)
+        let off = TunnelSettings()
+        let on = TunnelSettings(strictSearch: true)
+        #expect(b.snapshot(off).decide("imgs.search.brave.com") == .forward)
+        #expect(b.snapshot(on).decide("imgs.search.brave.com") == .block)
+        #expect(b.snapshot(on).decide("x.avatars.mds.yandex.net") == .block)
+        #expect(b.snapshot(on).decide("search.brave.com") == .forward)
+        #expect(b.filterInputs(on) != b.filterInputs(off))
+        #expect(b.filterInputs(on).lists.contains(BlocklistBundle.strictSearchList))
+        let allowed = TunnelSettings(strictSearch: true, userAllow: ["imgs.search.brave.com"])
+        #expect(b.snapshot(allowed).decide("imgs.search.brave.com") == .forward)
+        var h = Household.emptyState(deviceId: "d", now: 1)
+        h.allowDomains = ["brave.com"]
+        #expect(b.snapshot(TunnelSettings(strictSearch: true, household: h)).decide("cdn.search.brave.com") == .forward)
+        #expect(b.snapshot(TunnelSettings(strictSearch: true, userAllow: ["bet365.com"])).decide("bet365.com") == .block)
+    }
+
+    @Test func aTamperedStrictSearchMapLeavesTheSwitchInert() throws {
+        let b = try BlocklistBundle.load(from: tamperedCopy(BlocklistBundle.strictSearchFile)).get()
+        #expect(b.sets[BlocklistBundle.strictSearchList] == nil)
+        #expect(b.skipped == ["strict-search-hosts.json"])
+        let on = TunnelSettings(strictSearch: true)
+        #expect(b.filterInputs(on) == b.filterInputs(TunnelSettings()))
+        #expect(b.snapshot(on).decide("imgs.search.brave.com") == .forward)
+        #expect(b.snapshot(on).decide("bet365.com") == .block)
+    }
+
     @Test func snapshotFollowsSettings() throws {
         let b = try bundle()
         var s = TunnelSettings()
@@ -54,15 +86,15 @@ private func tamperedCopy(_ file: String) throws -> URL {
         #expect(b.snapshot(s).decide("pbs.twimg.com") == .forward)
         #expect(b.snapshot(s).decide("example.com") == .forward)
 
-        s.disabledCategories = ["sitr_gambling", "sitr_adult"]  // adult cannot be disabled
+        s.disabledCategories = ["sitr_gambling", "sitr_adult"]  // none of them can be disabled on iOS
         s.mediaOff = ["x"]
         s.userAllow = ["tinder.com"]
         s.userBlock = ["example.com"]
         let snap = b.snapshot(s)
-        #expect(snap.decide("bet365.com") == .forward)
+        #expect(snap.decide("bet365.com") == .block)
         #expect(snap.decide("pornhub.com") == .block)
         #expect(snap.decide("pbs.twimg.com") == .block)
-        #expect(snap.decide("tinder.com") == .forward)
+        #expect(snap.decide("tinder.com") == .block)  // an allow does not open dating
         #expect(snap.decide("www.example.com") == .block)
     }
 
@@ -73,7 +105,7 @@ private func tamperedCopy(_ file: String) throws -> URL {
         h.blockDomains = ["blocked-by-household.example"]
         let s = TunnelSettings(disabledCategories: ["sitr_gambling"], household: h)
         let snap = b.snapshot(s)
-        #expect(snap.decide("tinder.com") == .forward)
+        #expect(snap.decide("tinder.com") == .block)  // disabledCategories ignored on iOS
         #expect(snap.decide("bet365.com") == .block)
         #expect(snap.decide("blocked-by-household.example") == .block)
     }
@@ -110,7 +142,7 @@ private func tamperedCopy(_ file: String) throws -> URL {
         let s = TunnelSettings(
             userAllow: ["device-allowed.example"], userBlock: ["device-blocked.example"], household: h)
         let snap = b.snapshot(s)
-        #expect(snap.decide("bet365.com") == .forward)
+        #expect(snap.decide("bet365.com") == .block)  // no allow opens gambling on iOS
         #expect(snap.decide("device-blocked.example") == .forward)
         #expect(snap.decide("device-allowed.example") == .block)
         #expect(snap.decide("pornhub.com") == .block)
@@ -134,13 +166,13 @@ private func tamperedCopy(_ file: String) throws -> URL {
         #expect(locked.decide("pornhub.com") == .block)
         #expect(locked.decide("bet365.com") == .block)
         #expect(locked.decide("tinder.com") == .block)
-        // Once readable, the user's choice applies.
+        // Once readable, a stored "off" is still ignored on iOS.
         d.set("device-1", forKey: "deviceId")
         d.set(["sitr_gambling", "sitr_dating"], forKey: "disabledCategories")
         #expect(tunnelSettingsReadable(d))
         let unlocked = b.snapshot(TunnelSettings(defaults: d))
-        #expect(unlocked.decide("bet365.com") == .forward)
-        #expect(unlocked.decide("tinder.com") == .forward)
+        #expect(unlocked.decide("bet365.com") == .block)
+        #expect(unlocked.decide("tinder.com") == .block)
     }
 
     @Test func settingsReadFromAppGroupKeys() throws {
@@ -165,6 +197,9 @@ private func tamperedCopy(_ file: String) throws -> URL {
         #expect(s.userBlock == ["b.example"])
         #expect(s.optionalOn == ["doh", "violence"])
         #expect(s.household == h)
+        #expect(!s.strictSearch, "Strict Search is off by default")
+        d.set(true, forKey: "strictSearch")
+        #expect(TunnelSettings(defaults: d).strictSearch)
     }
 }
 

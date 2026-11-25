@@ -2,9 +2,12 @@ import SitrCore
 import SwiftUI
 
 /// About & privacy — mirrors docs/data-flow.md and privacy-policy.md in
-/// substance (six-way consistency rule). No purchase links anywhere.
+/// substance (six-way consistency rule). No purchase links here: the
+/// in-app purchase lives on the Family tab only.
 struct SettingsAboutView: View {
+    @EnvironmentObject var model: AppModel
     @AppStorage(Theme.appearanceKey) private var appearance = "system"
+    let attemptAction: (DelayAction, String, @escaping () -> Void) -> Void
 
     /// Read from the bundle: the hardcoded string had already drifted from
     /// the build's real version.
@@ -12,8 +15,9 @@ struct SettingsAboutView: View {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
 
     var body: some View {
-        List {
-            Section("Appearance") {
+        SitrScreen(title: "About & privacy") {
+            SitrCard {
+                CardTitle("Appearance")
                 Picker("Appearance", selection: $appearance) {
                     Text("System").tag("system")
                     Text("Light").tag("light")
@@ -21,21 +25,21 @@ struct SettingsAboutView: View {
                 }
                 .pickerStyle(.segmented)
             }
-            .sitrRows()
-            Section("Privacy") {
-                Text(DnsFilterText.available ? Self.privacyWithDnsFilter : Self.privacy)
-                    .foregroundStyle(Theme.ink)
+            DelaySection(attemptAction: attemptAction)
+            SitrCard {
+                CardTitle("Privacy")
+                para(DnsFilterText.available ? Self.privacyWithDnsFilter : Self.privacy)
+                LinkRow("Full privacy policy", url: HouseholdView.privacyURL)
             }
-            .sitrRows()
-            Section("Honest limits on iOS") {
-                Text(DnsFilterText.available ? Self.limitsWithDnsFilter : Self.limits)
-                    .foregroundStyle(Theme.ink)
+            SitrCard {
+                CardTitle("Honest limits on iOS")
+                para(DnsFilterText.available ? Self.limitsWithDnsFilter : Self.limits)
             }
-            .sitrRows()
             // Points at the one filter that can see pictures; Sitr can't
             // check whether it is on, so this stays plain advice.
-            Section("Also turn on") {
-                Text(
+            SitrCard {
+                CardTitle("Also turn on")
+                para(
                     """
                     Sitr can't see pictures inside apps. Apple's Communication \
                     Safety blurs nude photos and videos in Messages, AirDrop, \
@@ -44,11 +48,10 @@ struct SettingsAboutView: View {
                     Accounts under 18.
                     """
                 )
-                .foregroundStyle(Theme.ink)
             }
-            .sitrRows()
-            Section("Open source") {
-                Text(
+            SitrCard {
+                CardTitle("Open source")
+                para(
                     """
                     Sitr is open source (MPL-2.0). The blocklist is public, \
                     with a written inclusion policy and an appeals process. \
@@ -56,18 +59,23 @@ struct SettingsAboutView: View {
                     published compiler checksums. Version \(version).
                     """
                 )
-                .foregroundStyle(Theme.ink)
-                Text(
+                para(
                     "The app's code is MPL-2.0. The blocklist data is CC BY-SA 4.0, built in part from public lists credited here:"
                 )
-                .foregroundStyle(Theme.ink)
-                NavigationLink("Licence and credits (offline)") { NoticeView() }
-                Link("Blocklist sources and credits", destination: SupportLinks.attribution)
+                VStack(spacing: 0) {
+                    LinkRow("Blocklist sources and credits", url: SupportLinks.attribution)
+                    RowDivider()
+                    LinkRow("Licence and credits (offline)") { NoticeView() }
+                }
             }
-            .sitrRows()
         }
-        .navigationTitle("About & privacy")
-        .sitrScreenBackground()
+    }
+
+    private func para(_ text: String) -> some View {
+        Text(text)
+            .font(.subheadline)
+            .foregroundStyle(Theme.ink)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private static let privacy = """
@@ -77,10 +85,16 @@ struct SettingsAboutView: View {
         history, no URLs, no identifiers, no telemetry, no crash \
         reports — in every tier.
 
-        If you use Sitr Family, the only network request is an \
-        end-to-end encrypted settings blob to sync.sitrshield.com \
-        — unreadable by the server, tied to no account or email. \
-        Without a household, the app makes zero network requests.
+        If you use Sitr Family, the app syncs an end-to-end \
+        encrypted settings blob with sync.sitrshield.com — \
+        unreadable by the server, tied to no account or email. With \
+        a Sitr Family subscription bought in the app, it also sends \
+        Apple's signed purchase record and a random device secret to \
+        claim.sitrshield.com when it creates the household, and about \
+        once a month to renew it. Apple's App Store handles the \
+        purchase and supplies the subscription's price. Without a \
+        household, the app sends nothing to Sitr's servers until you \
+        tap Join, Subscribe or Create household.
         """
 
     /// True whether the DNS filter is on or off.
@@ -96,10 +110,16 @@ struct SettingsAboutView: View {
         this device; it logs and stores none of them, and sends none \
         to Sitr or to any other company.
 
-        If you use Sitr Family, the only network request is an \
-        end-to-end encrypted settings blob to sync.sitrshield.com \
-        — unreadable by the server, tied to no account or email. \
-        Without a household, the app makes zero network requests. \
+        If you use Sitr Family, the app syncs an end-to-end \
+        encrypted settings blob with sync.sitrshield.com — \
+        unreadable by the server, tied to no account or email. With \
+        a Sitr Family subscription bought in the app, it also sends \
+        Apple's signed purchase record and a random device secret to \
+        claim.sitrshield.com when it creates the household, and about \
+        once a month to renew it. Apple's App Store handles the \
+        purchase and supplies the subscription's price. Without a \
+        household, the app sends nothing to Sitr's servers until you \
+        tap Join, Subscribe or Create household. \
         With the DNS filter on, allowed lookups go on to your \
         network's own DNS server, unencrypted, so your network \
         operator can see the names; that is not a request to Sitr or \
@@ -195,10 +215,10 @@ enum DelayText {
     }
 }
 
-/// "Wait before loosening": device-local, never synced. Shortening the
-/// wait (or turning it off) goes through the gate and the wait itself;
-/// lengthening it is free.
-struct DelaySettingsView: View {
+/// "Wait before loosening", inline on About as on Android: device-local,
+/// never synced. Shortening the wait (or turning it off) goes through the
+/// gate and the wait itself; lengthening it is free.
+private struct DelaySection: View {
     @EnvironmentObject var model: AppModel
     let attemptAction: (DelayAction, String, @escaping () -> Void) -> Void
 
@@ -207,8 +227,10 @@ struct DelaySettingsView: View {
         // that the wait has ended (no notification, no new permission).
         TimelineView(.periodic(from: .now, by: 1)) { _ in
             let d = model.delayState()
-            List {
-                Section {
+            SitrCard {
+                HStack {
+                    CardTitle("Wait before loosening")
+                    Spacer(minLength: 8)
                     Picker(
                         "Wait",
                         selection: .init(
@@ -227,49 +249,47 @@ struct DelaySettingsView: View {
                             Text(DelayText.label(m)).tag(m)
                         }
                     }
-                    .foregroundStyle(Theme.ink)
-                    Text(DelayText.status(d))
-                        .foregroundStyle(d.phase == .open ? Theme.alert : Theme.ink)
-                        .accessibilityIdentifier("delay.status")
-                    Button("Start the wait") { model.startDelayRequest() }
-                        .disabled(d.phase != .idle)
-                    Button("Cancel request", role: .destructive) { model.cancelDelayRequest() }
-                        .disabled(d.phase != .waiting && d.phase != .open)
+                    .pickerStyle(.menu)
                 }
-                .sitrRows()
-                Section {
-                    Text(
-                        """
-                        When this is on, a change that loosens protection — \
-                        turning a category\(DnsFilterText.available ? " or the DNS filter" : "") off, \
-                        allowing or unblocking a site, \
-                        leaving a household, shortening this wait — is held. \
-                        Start the wait; when it runs out, changes stay open for \
-                        \(Delay.windowMs / 60_000) minutes. Restarting the device \
-                        or changing its clock can restart or cancel the wait. There \
-                        is no notification when it ends: check back here. The wait \
-                        is local to this device: changes made on another device in \
-                        your household arrive by sync and are not held.
-                        """
-                    )
-                    .foregroundStyle(Theme.ink)
+                Text(DelayText.status(d))
+                    .font(.subheadline)
+                    .foregroundStyle(d.phase == .open ? Theme.alert : Theme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("delay.status")
+                if d.phase == .idle {
+                    SecondaryButton("Start the wait") { model.startDelayRequest() }
                 }
-                .sitrRows()
-                Section("What it cannot do on iOS") {
-                    Text(
-                        """
-                        It slows down changes made inside Sitr. It cannot stop \
-                        anyone switching the Sitr content blocker\(DnsFilterText.available ? " or the DNS filter" : "") \
-                        off in iOS Settings, or deleting the app. For a child's device, \
-                        use a household with a guardian PIN, and Screen Time.
-                        """
-                    )
-                    .foregroundStyle(Theme.ink)
+                if d.phase == .waiting || d.phase == .open {
+                    SecondaryButton("Cancel request", role: .destructive) { model.cancelDelayRequest() }
                 }
-                .sitrRows()
+                Note(
+                    """
+                    When this is on, a change that loosens protection — \
+                    turning a category\(DnsFilterText.available ? " or the DNS filter" : "") off, \
+                    allowing or unblocking a site, \
+                    joining or leaving a household, shortening this wait — is held. \
+                    Start the wait; when it runs out, changes stay open for \
+                    \(Delay.windowMs / 60_000) minutes. Restarting the device \
+                    or changing its clock can restart or cancel the wait. There \
+                    is no notification when it ends: check back here. The wait \
+                    is local to this device: changes made on another device in \
+                    your household arrive by sync and are not held.
+                    """
+                )
+                RowDivider()
+                Text("What it cannot do on iOS")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.ink)
+                    .accessibilityAddTraits(.isHeader)
+                Note(
+                    """
+                    It slows down changes made inside Sitr. It cannot stop \
+                    anyone switching the Sitr content blocker\(DnsFilterText.available ? " or the DNS filter" : "") \
+                    off in iOS Settings, or deleting the app. For a child's device, \
+                    use a household with a guardian PIN, and Screen Time.
+                    """
+                )
             }
         }
-        .navigationTitle("Wait before loosening")
-        .sitrScreenBackground()
     }
 }

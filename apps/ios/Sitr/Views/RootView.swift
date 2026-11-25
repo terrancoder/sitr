@@ -74,14 +74,18 @@ struct RootView: View {
         }
     }
 
+    /// The five places of the app (Android's tab bar, with Screen Time in
+    /// the Child lock slot). Moving between them changes nothing, so it is
+    /// never gated.
+    enum SitrTab: Hashable { case home, filters, lists, family, screenTime }
+    @State private var tab = SitrTab.home
+
     var body: some View {
-        NavigationStack {
+        Group {
             if model.settings.onboarded {
-                HomeStatusView(
-                    attempt: attempt, attemptAction: attemptAction, attemptJoin: attemptJoin,
-                    requirePin: requirePin)
+                tabs
             } else {
-                OnboardingView()
+                NavigationStack { OnboardingView() }
             }
         }
         .sheet(
@@ -150,6 +154,37 @@ struct RootView: View {
             Text(model.lastError ?? "")
         }
     }
+
+    /// Each tab keeps its own navigation stack; the gate closures reach
+    /// every tab root the same way they reached Home's pushes before.
+    private var tabs: some View {
+        TabView(selection: $tab) {
+            NavigationStack {
+                HomeStatusView(
+                    attempt: attempt, attemptAction: attemptAction, attemptJoin: attemptJoin,
+                    requirePin: requirePin, showScreenTime: { tab = .screenTime })
+            }
+            .tabItem { Label("Home", systemImage: "shield") }
+            .tag(SitrTab.home)
+            NavigationStack { CategoriesView(attempt: attempt) }
+                .tabItem { Label("Filters", systemImage: "slider.horizontal.3") }
+                .tag(SitrTab.filters)
+            NavigationStack { ListsView(attempt: attempt) }
+                .tabItem { Label("Lists", systemImage: "list.bullet") }
+                .tag(SitrTab.lists)
+            NavigationStack {
+                HouseholdView(
+                    attempt: attempt, attemptAction: attemptAction, attemptJoin: attemptJoin,
+                    requirePin: requirePin)
+            }
+            .tabItem { Label("Family", systemImage: "person.2") }
+            .tag(SitrTab.family)
+            NavigationStack { ScreenTimeSetupView(attempt: attempt) }
+                .tabItem { Label("Screen Time", systemImage: "hourglass") }
+                .tag(SitrTab.screenTime)
+        }
+        .tint(Theme.green)
+    }
 }
 
 /// Lockout persisted before failure is shown — an app kill cannot reset it.
@@ -184,12 +219,24 @@ struct PinSheet: View {
     @State private var pin = ""
     @State private var error: String?
     @State private var checking = false
+    @FocusState private var fieldFocused: Bool
 
     var body: some View {
         NavigationStack {
             Form {
+                // The request in full: a bar title truncates long ones.
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(Theme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .sitrRows()
+                Text("Enter the guardian PIN.")
+                    .foregroundStyle(Theme.ink)
+                    .sitrRows()
                 SecureField("Guardian PIN", text: $pin)
                     .foregroundStyle(Theme.ink)
+                    .focused($fieldFocused)
                     .sitrRows()
                 if let error {
                     Text(error).foregroundStyle(Theme.alert)
@@ -197,7 +244,7 @@ struct PinSheet: View {
                 }
             }
             .sitrScreenBackground()
-            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(checking ? "Checking…" : "Confirm") {
@@ -233,6 +280,9 @@ struct PinSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        // Full height from the start: at .medium the keyboard, which comes up
+        // with the sheet (no tap on the field first), pushed it to full height.
+        .presentationDetents([.large])
+        .onAppear { fieldFocused = true }
     }
 }

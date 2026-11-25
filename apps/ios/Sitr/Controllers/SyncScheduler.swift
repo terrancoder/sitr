@@ -75,12 +75,12 @@ enum SyncScheduler {
     /// accepted the rules (otherwise status shows red on the next check).
     static func syncAndApply() async {
         guard let secret = Storage.loadRootSecret() else { return }
-        let started = SettingsStore.load()
-        let synced = await syncNow(settings: started)
-        // Merge into the store as it is NOW, as AppModel.runSync does: saving
-        // `synced` wholesale reverted a change made during the round-trip.
-        // On the main actor, where AppModel saves, so the two cannot interleave.
-        let merged: AppSettings? = await MainActor.run {
+        let merged: AppSettings? = await oneRoundAtATime {
+            let started = SettingsStore.load()
+            let synced = await syncNow(settings: started)
+            // Merge into the store as it is NOW, as AppModel.runSync does: saving
+            // `synced` wholesale reverted a change made during the round-trip.
+            // On the main actor, where AppModel saves, so the two cannot interleave.
             guard stillInHousehold(secret) else { return nil }  // left meanwhile
             var current = SettingsStore.load()
             merge(into: &current, started: started, synced: synced)
@@ -92,6 +92,33 @@ enum SyncScheduler {
         // Most refreshes change nothing but the sync status: rules Safari
         // already holds are not reloaded. Records what Safari holds after.
         _ = await BlockerController.applyIfNeeded(next)
+    }
+
+    /// The transport syncNow uses; tests put a stub here (Debug only).
+    #if DEBUG
+    static var transport: SyncTransport = URLSessionTransport()
+    #else
+    static let transport: SyncTransport = URLSessionTransport()
+    #endif
+
+    @MainActor private static var lastRound: Task<Void, Never>?
+
+    /// One sync round at a time, whoever starts it (foreground, "Sync now",
+    /// a household edit, Transaction.updates, background refresh), from the
+    /// settings snapshot to the merge. ClaimPlan.observe takes each answer's
+    /// E as sent (it may legitimately go down: a legacy household's cut-over
+    /// date replaced by a token's exp), so an answer to an earlier request
+    /// folded in after a later one's would put back the older E, or a stale
+    /// 402 lapsed, until the next round.
+    @MainActor static func oneRoundAtATime<T>(_ round: @escaping @MainActor () async -> T) async -> T {
+        let previous = lastRound
+        let task = Task { @MainActor in
+            await previous?.value
+            return await round()
+        }
+        lastRound = Task { _ = await task.value }
+        // The background task's expiry still cancels its round.
+        return await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
     }
 
     /// Folds a sync result into the settings as they are NOW (both sync
@@ -118,7 +145,8 @@ enum SyncScheduler {
     static func syncNow(settings: AppSettings) async -> AppSettings {
         // A key found in iCloud Keychain is not membership: joining it goes
         // through the gate (HouseholdView), which sets the household first.
-        guard let secret = Storage.loadRootSecret(), let local = settings.household,
+        // Cancelled while queued (a background refresh's expiry): no round.
+        guard !Task.isCancelled, let secret = Storage.loadRootSecret(), let local = settings.household,
             let householdId = Family.householdId(secret)
         else { return settings }
 
@@ -128,7 +156,7 @@ enum SyncScheduler {
         let force = ClaimPlan.forcesWrite(claimState)
 
         let client = SyncClient(
-            transport: URLSessionTransport(),
+            transport: transport,
             now: { Date().timeIntervalSince1970 * 1000 },
             baseURL: Endpoints.sync
         )

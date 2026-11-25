@@ -14,8 +14,9 @@ import XCTest
 ///     the "is it live" claim depends on Safari. This was a real bug.
 ///  2. With the blocker not enforcing, the app says so in red rather
 ///     than claiming protection — fail-visible, never optimistic.
-///  3. The Family screen stays join-only: no entitlement-token field and
-///     no purchase steering (App Store 3.1.1 posture).
+///  3. The Family screen offers Join, no entitlement-token field and no
+///     steering to an external purchase (App Store 3.1.1 posture; the
+///     subscription is sold in the app).
 final class SmokeTests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -27,12 +28,12 @@ final class SmokeTests: XCTestCase {
 
         walkOnboardingIfPresent(app)
 
-        // The home list is showing — on a fresh install this proves the
+        // The tab bar is showing — on a fresh install this proves the
         // onboarding settings persisted despite Safari refusing to
         // reload rules for a blocker that isn't enabled.
-        let categories = app.buttons["Filter categories"]
+        let filters = tab(app, "Filters")
         XCTAssertTrue(
-            categories.waitForExistence(timeout: 10),
+            filters.waitForExistence(timeout: 10),
             "home screen never appeared — onboarding settings failed to persist")
 
         // Fail-visible: the blocker cannot enforce in the simulator, so
@@ -45,16 +46,16 @@ final class SmokeTests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["status.active"].exists)
 
         // SafeSearch is permanently disclosed as unavailable on iOS.
-        // LabeledContent merges its label and value into one element, so
-        // match on a substring rather than the exact value.
+        // The row merges its label, detail and status word into one
+        // element, so match on a substring rather than the exact value.
         XCTAssertTrue(
             app.descendants(matching: .any).matching(
                 NSPredicate(format: "label CONTAINS[c] %@", "not available on iOS")
             ).firstMatch.exists,
             "the iOS SafeSearch limitation must be stated on the home screen")
 
-        // Family screen: join-only.
-        app.buttons["Sitr Family"].tap()
+        // Family screen: Join, no token field, no external purchase.
+        tab(app, "Family").tap()
         XCTAssertTrue(app.buttons["Join"].waitForExistence(timeout: 5))
         XCTAssertFalse(
             app.textFields["sitr-ent-v1.… (paste your token)"].exists,
@@ -74,21 +75,28 @@ final class SmokeTests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         walkOnboardingIfPresent(app)
-        let categories = app.buttons["Filter categories"]
-        XCTAssertTrue(categories.waitForExistence(timeout: 10))
-        categories.tap()
+        let filters = tab(app, "Filters")
+        XCTAssertTrue(filters.waitForExistence(timeout: 10))
+        filters.tap()
         XCTAssertTrue(app.switches.firstMatch.waitForExistence(timeout: 5))
         for s in app.switches.allElementsBoundByIndex {
             print("switch label=\"\(s.label)\" value=\(String(describing: s.value)) frame=\(s.frame)")
         }
         try app.performAccessibilityAudit(for: [.sufficientElementDescription])
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        tab(app, "Home").tap()
         let dns = app.descendants(matching: .any)["home.dnsFilter"]
         XCTAssertTrue(dns.waitForExistence(timeout: 5))
         dns.tap()
         XCTAssertTrue(app.descendants(matching: .any)["dnsfilter.status"].waitForExistence(timeout: 5))
         print("DNS screen switches: \(app.switches.count)")
         try app.performAccessibilityAudit(for: [.sufficientElementDescription])
+    }
+
+    /// A tab item. On iPhone it sits in a TabBar; on iPadOS the tab bar
+    /// floats at the top and its items are plain buttons. No other button
+    /// in the app is labelled exactly Home, Filters or Family.
+    private func tab(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == %@", name)).firstMatch
     }
 
     private func walkOnboardingIfPresent(_ app: XCUIApplication) {

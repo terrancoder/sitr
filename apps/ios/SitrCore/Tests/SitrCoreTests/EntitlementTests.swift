@@ -293,6 +293,26 @@ import Testing
         #expect(SyncRefusal.parse(Data("plan-not-accepted\nmore".utf8)) == .planNotAccepted)
         #expect(SyncRefusal.parse(Data("server responded".utf8)) == nil)
     }
+
+    /// observe takes each answer's E as sent: E may go down (a legacy
+    /// household's cut-over date replaced by a token's exp, §Sync-server
+    /// rules), so it cannot tell a stale answer from a newer one. Answers
+    /// folded in out of order put back the older E and a stale 402 lapsed;
+    /// only one round at a time (the app's SyncScheduler.oneRoundAtATime)
+    /// keeps that from happening. No token comes back.
+    @Test func answersFoldedOutOfOrderPutBackTheOlderEnd() {
+        let renewal = token(per: dec1, exp: dec4 + 31 * day)
+        var s = ClaimState()
+        s.appliedHousehold = "h1"
+        s.entExp = dec4
+        s.tokens = [renewal]
+        s = ClaimPlan.observe(entExp: renewal.exp, lapsedResponse: false, succeeded: true, state: s, householdId: "h1", now: dec4 - day)
+        #expect(s.entExp == renewal.exp && s.tokens.isEmpty)
+        let stale = ClaimPlan.observe(entExp: dec4, lapsedResponse: false, succeeded: true, state: s, householdId: "h1", now: dec4 - day)
+        #expect(stale.entExp == dec4 && stale.tokens.isEmpty)
+        let staleLapse = ClaimPlan.observe(entExp: dec4, lapsedResponse: true, succeeded: false, state: s, householdId: "h1", now: dec4 + 1)
+        #expect(staleLapse.lapsed && ClaimPlan.isLapsed(staleLapse, now: dec4 + 1))
+    }
 }
 
 @Suite struct EntitlementExitTests {

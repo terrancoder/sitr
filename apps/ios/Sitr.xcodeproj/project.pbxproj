@@ -19,6 +19,9 @@
 		5349545200000000000001B5 /* NOTICE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 5349545200000000000001B4 /* NOTICE.txt */; };
 		534954520000000000000212 /* adult.domains in Resources */ = {isa = PBXBuildFile; fileRef = 534954520000000000000210 /* adult.domains */; };
 		534954520000000000000213 /* checksums.json in Resources */ = {isa = PBXBuildFile; fileRef = 534954520000000000000211 /* checksums.json */; };
+		534954520000000000000215 /* gambling.domains in Resources */ = {isa = PBXBuildFile; fileRef = 534954520000000000000214 /* gambling.domains */; };
+		534954520000000000000217 /* dating.domains in Resources */ = {isa = PBXBuildFile; fileRef = 534954520000000000000216 /* dating.domains */; };
+		534954520000000000000219 /* strict-search-hosts.json in Resources */ = {isa = PBXBuildFile; fileRef = 534954520000000000000218 /* strict-search-hosts.json */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -107,6 +110,9 @@
 		5349545200000000000001B4 /* NOTICE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = NOTICE.txt; path = "../shared/blocklists/NOTICE.txt"; sourceTree = "<group>"; };
 		534954520000000000000210 /* adult.domains */ = {isa = PBXFileReference; lastKnownFileType = text; name = adult.domains; path = "../shared/blocklists/android/adult.domains"; sourceTree = "<group>"; };
 		534954520000000000000211 /* checksums.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = checksums.json; path = "../shared/blocklists/android/checksums.json"; sourceTree = "<group>"; };
+		534954520000000000000214 /* gambling.domains */ = {isa = PBXFileReference; lastKnownFileType = text; name = gambling.domains; path = "../shared/blocklists/android/gambling.domains"; sourceTree = "<group>"; };
+		534954520000000000000216 /* dating.domains */ = {isa = PBXFileReference; lastKnownFileType = text; name = dating.domains; path = "../shared/blocklists/android/dating.domains"; sourceTree = "<group>"; };
+		534954520000000000000218 /* strict-search-hosts.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "strict-search-hosts.json"; path = "../shared/blocklists/android/strict-search-hosts.json"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -267,6 +273,9 @@
 				5349545200000000000001B4 /* NOTICE.txt */,
 				534954520000000000000210 /* adult.domains */,
 				534954520000000000000211 /* checksums.json */,
+				534954520000000000000214 /* gambling.domains */,
+				534954520000000000000216 /* dating.domains */,
+				534954520000000000000218 /* strict-search-hosts.json */,
 				534954520000000000000163 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -519,6 +528,9 @@
 				5349545200000000000001B5 /* NOTICE.txt in Resources */,
 				534954520000000000000212 /* adult.domains in Resources */,
 				534954520000000000000213 /* checksums.json in Resources */,
+				534954520000000000000215 /* gambling.domains in Resources */,
+				534954520000000000000217 /* dating.domains in Resources */,
+				534954520000000000000219 /* strict-search-hosts.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

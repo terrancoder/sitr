@@ -16,8 +16,8 @@ public struct DecisionSnapshot: Sendable {
     /// The ENABLED static category sets (and Strict Search hosts), searched
     /// in turn — never unioned into a copy. An allow entry opens them.
     let staticBlock: [DomainSet]
-    /// Lists checked BEFORE every allow entry: the adult list. No allow of
-    /// any layer opens a name on them.
+    /// Lists checked BEFORE every allow entry: the adult, gambling and
+    /// dating lists. No allow of any layer opens a name on them.
     let alwaysBlock: [DomainSet]
 
     public init(

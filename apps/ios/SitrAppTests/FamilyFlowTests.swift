@@ -8,7 +8,11 @@
 ///   xcodebuild test … -only-testing:SitrAppTests/FamilyFlowTests
 ///
 /// Optional: SITR_PAIRING_FILE, where testSubscribeClaimCreate writes the
-/// pairing code and testJoinWithPairingCode (on a second simulator) reads it.
+/// pairing code and testJoinWithPairingCode (on a second simulator) reads it;
+/// without it the join test creates its own household and joins it as a
+/// second device (a new device id) on this simulator.
+/// SITR_DEV_CLOCK_FILE: the dev server's SITR_DEV_CLOCK_FILE; renewal and
+/// lapse move the servers' clock through it and skip without it.
 /// Never point these at the live servers.
 import StoreKit
 import StoreKitTest
@@ -37,10 +41,12 @@ final class FamilyFlowTests: XCTestCase {
         session = try SKTestSession(contentsOf: config)
         session.disableDialogs = true
         session.clearTransactions()
+        try serverClock(0)
     }
 
     override func tearDown() async throws {
         guard usingLocalServers else { return }  // skipped: touch nothing
+        try serverClock(0)
         // Leave nothing behind: a household made against the local servers
         // would otherwise sync with the production server at the next
         // normal launch, where no override is set.
@@ -53,10 +59,18 @@ final class FamilyFlowTests: XCTestCase {
         UserDefaults.standard.removeObject(forKey: "SitrSyncBaseURL")
     }
 
+    /// A fresh install's state. Its new claim secret matters: the same
+    /// subscription (Xcode's test transactions all have originalTransactionId
+    /// "0") and the same secret on the same day give the same token jti, which
+    /// the sync server refuses as token-used after the first household.
     private func freshModel() async -> AppModel {
         let model = AppModel()
         await model.leaveHousehold()
         Storage.forgetRootSecret()
+        SecItemDelete([
+            kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: "sitr-family-claim-secret",
+            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny,
+        ] as CFDictionary)
         Family.saveState(ClaimState())
         Family.createPending = false
         await model.refreshFamily()
@@ -65,6 +79,26 @@ final class FamilyFlowTests: XCTestCase {
 
     private func monthly(_ model: AppModel) throws -> Product {
         try XCTUnwrap(model.products.first { $0.id == Entitlement.Products.monthly })
+    }
+
+    /// Moves the local servers' clock `ms` ahead of real time (dev server's
+    /// SITR_DEV_CLOCK_FILE). No file named: nothing to move.
+    private func serverClock(_ ms: Double) throws {
+        guard let file = env["SITR_DEV_CLOCK_FILE"] else { return }
+        try String(Int64(ms)).write(toFile: file, atomically: true, encoding: .utf8)
+    }
+
+    private func clockFileOrSkip() throws {
+        if env["SITR_DEV_CLOCK_FILE"] == nil { throw XCTSkip("SITR_DEV_CLOCK_FILE not set") }
+    }
+
+    /// Subscribe monthly and create the household; returns the model and E.
+    private func subscribedHousehold() async throws -> (AppModel, Double) {
+        let model = await freshModel()
+        await model.subscribe(try monthly(model))
+        XCTAssertNil(model.familyMessage, model.familyMessage ?? "")
+        XCTAssertNotNil(model.settings.household, "household created")
+        return (model, try XCTUnwrap(Family.loadState().entExp, "E from the sync server"))
     }
 
     func testSubscribeClaimCreate() async throws {
@@ -141,11 +175,23 @@ final class FamilyFlowTests: XCTestCase {
         XCTAssertEqual(relaunched.familyNotice, .none)
     }
 
-    /// Second simulator: joins with the code the first one wrote.
+    /// Second simulator: joins with the code the first one wrote. Without
+    /// the file: creates a household here, then joins it as a new device.
     func testJoinWithPairingCode() async throws {
-        guard let file = env["SITR_PAIRING_FILE"], let code = try? String(contentsOfFile: file, encoding: .utf8)
-        else { throw XCTSkip("no pairing code file") }
+        let code: String
+        var creatorId: String?
+        if let file = env["SITR_PAIRING_FILE"], let written = try? String(contentsOfFile: file, encoding: .utf8) {
+            code = written
+        } else {
+            let (creator, _) = try await subscribedHousehold()
+            code = try XCTUnwrap(creator.newPairingCode, "pairing code shown")
+            creatorId = creator.settings.deviceId
+            session.clearTransactions()  // the joiner's Apple Account bought nothing
+        }
+        // A second identity: a new device id and no household state.
+        Storage.defaults.removeObject(forKey: "deviceId")
         let model = await freshModel()
+        if let creatorId { XCTAssertNotEqual(model.settings.deviceId, creatorId, "a second device") }
         await model.joinHousehold(code: code, asChild: true)
         let household = try XCTUnwrap(model.settings.household)
         XCTAssertEqual(model.settings.syncStatus.state, .ok, model.settings.syncStatus.describe)
@@ -153,5 +199,156 @@ final class FamilyFlowTests: XCTestCase {
         XCTAssertTrue(household.devices.contains(model.settings.deviceId))
         XCTAssertNotNil(Family.loadState().entExp, "a joined device learns E from the server")
         XCTAssertFalse(model.subscribed, "no purchase on this device: it only shows E and the lapse state")
+    }
+
+    /// Renewal: StoreKit renews the subscription; a day later (the servers'
+    /// clock; a test token covers one UTC day) the renewed transaction's
+    /// claim moves the household's E. The claim is driven here because the
+    /// app's renewal window runs on the device clock, which a test cannot move.
+    func testRenewalMovesEnd() async throws {
+        try clockFileOrSkip()
+        let (model, e1) = try await subscribedHousehold()
+        // StoreKit lists a fresh transaction in Transaction.latest a moment later.
+        func latest(notId id: UInt64?) async throws -> Transaction? {
+            for _ in 0..<20 {
+                if let t = await Family.latestTransaction()?.unsafePayloadValue, t.id != id { return t }
+                try await Task.sleep(nanoseconds: 250_000_000)
+            }
+            return nil
+        }
+        let found = try await latest(notId: nil)
+        let first = try XCTUnwrap(found)
+        try session.forceRenewalOfSubscription(productIdentifier: Entitlement.Products.monthly)
+        let next = try await latest(notId: first.id)
+        let renewed = try XCTUnwrap(next, "StoreKit made a renewal transaction")
+        XCTAssertEqual(renewed.originalID, first.originalID)
+        try serverClock(Entitlement.day)
+        guard case .token(let token)? = await Family.claim(current: false) else {
+            return XCTFail("renewal claim: \(String(describing: Family.loadState().lastRefusal))")
+        }
+        XCTAssertGreaterThan(token.exp, e1)
+        await model.runSync()
+        XCTAssertEqual(model.settings.syncStatus.state, .ok, model.settings.syncStatus.describe)
+        let e2 = try XCTUnwrap(Family.loadState().entExp)
+        XCTAssertEqual(e2, token.exp, "the household's E moved to the renewal token's exp")
+        XCTAssertGreaterThan(e2, e1)
+        XCTAssertTrue(Family.loadState().tokens.isEmpty, "the renewal token was used")
+    }
+
+    /// Restore on a fresh install: the purchase is on the Apple Account
+    /// (StoreKit's test session), nothing on the device. Restore recognises
+    /// it and the restored transaction creates a household.
+    func testRestoreOnFreshInstall() async throws {
+        let model = await freshModel()
+        guard case .success(let verification) = try await monthly(model).purchase() else { return XCTFail("no purchase") }
+        await verification.unsafePayloadValue.finish()
+        // Wait until StoreKit lists it (a moment after the purchase): the
+        // restore below stands for one made long after the purchase.
+        for _ in 0..<20 where await Family.latestTransaction() == nil {
+            try await Task.sleep(nanoseconds: 250_000_000)
+        }
+        Storage.defaults.removeObject(forKey: "deviceId")
+        let fresh = await freshModel()
+        await fresh.restorePurchases()
+        XCTAssertEqual(fresh.familyMessage, HouseholdView.purchasesRestored)
+        XCTAssertTrue(fresh.subscribed, "restored subscription recognised")
+        await fresh.createHousehold()
+        XCTAssertNil(fresh.familyMessage, fresh.familyMessage ?? "")
+        XCTAssertNotNil(fresh.settings.household, "the restored purchase created a household")
+        XCTAssertNotNil(Family.loadState().entExp)
+    }
+
+    /// Leave with the household key kept in iCloud Keychain, then "Create
+    /// household": refused on the device before any claim (no token spent).
+    /// The way out the refusal names (join, switch off, leave) removes the key.
+    func testCreateAfterLeavingWithTheKeyKept() async throws {
+        let wasOn = Storage.keychainInICloud
+        defer { Storage.setKeychainInICloud(wasOn) }
+        Storage.setKeychainInICloud(true)
+        let (model, _) = try await subscribedHousehold()
+        let key = try XCTUnwrap(Storage.loadRootSecret())
+        await model.leaveHousehold()
+        XCTAssertEqual(Storage.loadRootSecret(), key, "kept for the other devices")
+        XCTAssertTrue(model.iCloudKeyFound)
+        let before = Family.loadState()
+        await model.createHousehold()
+        XCTAssertEqual(model.familyMessage, HouseholdView.keptKeyRefusal)
+        XCTAssertEqual(Family.loadState(), before, "no claim was recorded")
+        XCTAssertNil(model.settings.household)
+
+        await model.joinFromICloudKey(asChild: false)
+        XCTAssertNil(model.familyMessage, model.familyMessage ?? "")
+        XCTAssertEqual(model.settings.syncStatus.state, .ok, model.settings.syncStatus.describe)
+        await model.setKeychainInICloud(false)
+        XCTAssertEqual(Storage.loadRootSecret(), key, "switching off alone keeps the key")
+        await model.leaveHousehold()
+        XCTAssertNil(Storage.loadRootSecret())
+        XCTAssertFalse(model.iCloudKeyFound)
+    }
+
+    /// Lapse: the subscription expires and the servers' clock passes E. A
+    /// write is refused (read-only household), this device's claim comes
+    /// back inactive, and the Family screen says it has ended.
+    func testLapseMakesHouseholdReadOnly() async throws {
+        try clockFileOrSkip()
+        let (model, e) = try await subscribedHousehold()
+        try session.expireSubscription(productIdentifier: Entitlement.Products.monthly)
+        try await Task.sleep(nanoseconds: 2_000_000_000)
+        await model.refreshFamily()
+        XCTAssertFalse(model.subscribed)
+        try serverClock(e - Family.nowMs + 60_000)
+        let said = await model.refreshDeviceList()
+        XCTAssertNotEqual(model.settings.syncStatus.state, .ok, "a write after E is refused")
+        XCTAssertTrue(said.contains("not on the sync server"), said)
+        XCTAssertTrue(Family.loadState().lapsed, "402 lapsed seen")
+        await model.runSync()  // rule (d): claims with current: true → inactive
+        await model.refreshFamily()
+        XCTAssertEqual(Family.loadState().lastRefusal, .inactive)
+        XCTAssertEqual(model.familyNotice, .ended(lapsed: true))
+        XCTAssertNotNil(Family.text(model.familyNotice))
+    }
+}
+
+/// Headless export of the certificate chain Xcode's local StoreKit signs
+/// with (Xcode's "Editor > Save Public Certificate" needs the GUI). Skipped
+/// unless SITR_STOREKIT_CHAIN_OUT names a folder; writes the x5c chain of
+/// one test purchase as x5c-0.cer (leaf) … x5c-<n>.cer (root) and the JWS.
+///
+///   TEST_RUNNER_SITR_STOREKIT_CHAIN_OUT=/some/folder xcodebuild test … \
+///     -only-testing:SitrAppTests/StoreKitChainExport
+@MainActor
+final class StoreKitChainExport: XCTestCase {
+    func testExportChain() async throws {
+        guard let out = ProcessInfo.processInfo.environment["SITR_STOREKIT_CHAIN_OUT"]
+        else { throw XCTSkip("SITR_STOREKIT_CHAIN_OUT not set") }
+        // No household is made here; still, nothing may reach a real host.
+        UserDefaults.standard.set("http://127.0.0.1:9", forKey: "SitrClaimBaseURL")
+        UserDefaults.standard.set("http://127.0.0.1:9", forKey: "SitrSyncBaseURL")
+        defer {
+            UserDefaults.standard.removeObject(forKey: "SitrClaimBaseURL")
+            UserDefaults.standard.removeObject(forKey: "SitrSyncBaseURL")
+        }
+        let config = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Configs/Sitr.storekit")
+        let session = try SKTestSession(contentsOf: config)
+        session.disableDialogs = true
+        session.clearTransactions()
+        let products = try await Product.products(for: [Entitlement.Products.monthly])
+        let product = try XCTUnwrap(products.first)
+        guard case .success(let verification) = try await product.purchase() else { return XCTFail("no purchase") }
+        let jws = verification.jwsRepresentation
+        var header = String(try XCTUnwrap(jws.split(separator: ".").first))
+            .replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while header.count % 4 != 0 { header += "=" }
+        let json = try XCTUnwrap(
+            try JSONSerialization.jsonObject(with: try XCTUnwrap(Data(base64Encoded: header))) as? [String: Any])
+        let x5c = try XCTUnwrap(json["x5c"] as? [String])
+        let dir = URL(fileURLWithPath: out)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for (i, cert) in x5c.enumerated() {
+            try XCTUnwrap(Data(base64Encoded: cert)).write(to: dir.appendingPathComponent("x5c-\(i).cer"))
+        }
+        try jws.write(to: dir.appendingPathComponent("transaction.jws"), atomically: true, encoding: .utf8)
+        session.clearTransactions()
     }
 }

@@ -31,8 +31,10 @@ private struct Layer {
         cases = try #require(doc["cases"] as? [[String: Any]])
     }
 
-    /// The builder's split (BlocklistBundle.snapshot): the adult list before
-    /// every allow entry, the rest after.
+    /// The shared contract's split: the adult list before every allow
+    /// entry, the rest after. iOS's own builder (BlocklistBundle.snapshot)
+    /// also puts gambling and dating first, as Android does; AdultAllowTests
+    /// covers that.
     func snapshot(_ c: [String: Any]) -> DecisionSnapshot {
         let (m, h, u) = (Layer(c["managed"]), Layer(c["household"]), Layer(c["user"]))
         let stems = lists.keys.sorted()
@@ -40,8 +42,11 @@ private struct Layer {
             managedAllow: m.allow, managedBlock: m.block,
             householdAllow: h.allow, householdBlock: h.block,
             userAllow: u.allow, userBlock: u.block,
-            staticBlock: stems.filter { !BlocklistBundle.alwaysBlockLists.contains($0) }.compactMap { lists[$0] },
-            alwaysBlock: stems.filter(BlocklistBundle.alwaysBlockLists.contains).compactMap { lists[$0] })
+            // Adult-only on purpose: the shared fixture describes the browser
+            // extension, where gambling and dating are allowable (Android's
+            // fixture test splits the same way). Not the production split.
+            staticBlock: stems.filter { $0 != "adult" }.compactMap { lists[$0] },
+            alwaysBlock: stems.filter { $0 == "adult" }.compactMap { lists[$0] })
     }
 
     @Test func dnsDecisionMatchesTheFixture() throws {

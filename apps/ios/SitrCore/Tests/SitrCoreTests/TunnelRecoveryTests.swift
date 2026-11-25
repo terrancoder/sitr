@@ -577,6 +577,11 @@ struct Rig {
         #expect(b.filterInputs(TunnelSettings(userBlock: ["p.example", "q.example"])) == b.filterInputs(TunnelSettings(userBlock: ["q.example", "p.example"])))
         // Joined: the device's own categories do not matter.
         #expect(b.filterInputs(TunnelSettings(disabledCategories: ["sitr_dating"], household: a)) == base)
+        // iOS: gambling and dating are always on, whatever the switches say.
+        var off = a
+        off.disabledCategories = ["sitr_gambling", "sitr_dating"]
+        #expect(b.filterInputs(TunnelSettings(household: off)) == base)
+        #expect(b.filterInputs(TunnelSettings(disabledCategories: ["sitr_dating"])) == b.filterInputs(TunnelSettings()))
     }
 
     @Test func changesTheSnapshotCanSeeGiveDifferentInputs() throws {
@@ -586,11 +591,7 @@ struct Rig {
         var h = a
         h.allowDomains = ["a.example", "b.example"]
         #expect(b.filterInputs(TunnelSettings(household: h)) != base)
-        h = a
-        h.disabledCategories = ["sitr_gambling"]
-        #expect(b.filterInputs(TunnelSettings(household: h)) != base)
         #expect(b.filterInputs(TunnelSettings(optionalOn: ["violence"])) != b.filterInputs(TunnelSettings()))
-        #expect(b.filterInputs(TunnelSettings(disabledCategories: ["sitr_dating"])) != b.filterInputs(TunnelSettings()))
         let media = b.sets.keys.first { $0.hasSuffix("-media") }.map { String($0.dropLast("-media".count)) }
         if let media { #expect(b.filterInputs(TunnelSettings(mediaOff: [media])) != b.filterInputs(TunnelSettings())) }
     }

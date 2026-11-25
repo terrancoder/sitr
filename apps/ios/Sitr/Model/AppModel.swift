@@ -296,16 +296,18 @@ final class AppModel: ObservableObject {
             }
             return
         }
-        await pending?.value
-        let started = settings
-        let result = await SyncScheduler.syncNow(settings: started)
-        // Merge into the settings as they are NOW. The round-trip takes
-        // seconds; applying `result` wholesale reverted anything changed
-        // meanwhile (it was computed from the copy taken before the call).
-        await mutate { current in
-            // Left the household while the request was out.
-            guard SyncScheduler.stillInHousehold(secret) else { return }
-            SyncScheduler.merge(into: &current, started: started, synced: result)
+        await SyncScheduler.oneRoundAtATime { [self] in
+            await pending?.value
+            let started = settings
+            let result = await SyncScheduler.syncNow(settings: started)
+            // Merge into the settings as they are NOW. The round-trip takes
+            // seconds; applying `result` wholesale reverted anything changed
+            // meanwhile (it was computed from the copy taken before the call).
+            await mutate { current in
+                // Left the household while the request was out.
+                guard SyncScheduler.stillInHousehold(secret) else { return }
+                SyncScheduler.merge(into: &current, started: started, synced: result)
+            }
         }
         SyncScheduler.scheduleNext()
     }
@@ -324,6 +326,7 @@ final class AppModel: ObservableObject {
     /// By pairing code, or with the key found in iCloud Keychain; both come
     /// here only through the gate, the wait and the PIN (attemptJoin).
     func joinHousehold(secret: Data, asChild: Bool) async {
+        familyMessage = nil
         // Read now, not from the screen: a form left open still shows Join.
         // Before the key is saved, which would replace the household's.
         guard SettingsStore.load().household == nil else {
@@ -339,6 +342,10 @@ final class AppModel: ObservableObject {
             // win the first merge, even one still at rev 1.
             next.household = Household.emptyState(deviceId: next.deviceId, now: 0)
             next.role = asChild ? "child" : "guardian"
+            // A child device keeps no allow rules of its own (Android
+            // joinHousehold): they outrank every category and no guardian
+            // screen shows them.
+            if asChild { next.userAllow = [] }
             next.maxSeenRev = 0
             next.syncStatus = .neverSynced
         }
@@ -357,6 +364,7 @@ final class AppModel: ObservableObject {
     /// `asJoinPlaceholder`: allowed with no PIN because the household had
     /// not arrived; refused if it has arrived since.
     func leaveHousehold(asJoinPlaceholder: Bool = false) async {
+        familyMessage = nil
         if asJoinPlaceholder {
             await reloadFromStore()
             if let stored = settings.household, !Household.isPinlessPlaceholder(stored) {
@@ -440,25 +448,18 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func setCategoryDisabled(_ rulesetId: String, disabled: Bool) async {
-        func toggle(_ list: inout [String]) {
-            if disabled {
-                if !list.contains(rulesetId) { list.append(rulesetId) }
-            } else {
-                list.removeAll { $0 == rulesetId }
-            }
-        }
-        if settings.household != nil {
-            await mutateHousehold { toggle(&$0.disabledCategories) }
-        } else {
-            await mutate { toggle(&$0.disabledCategories) }
-        }
+    /// Strict Search on or off, device-local. The screen gates it as
+    /// Android does: on is `.enableCategory`, off is `.disableCategory`.
+    func setStrictSearch(_ on: Bool) async {
+        await mutate { $0.strictSearch = on }
     }
 
     /// Why an allow entry for `domain` is refused, if it is: a name on the
-    /// adult list (itself or under a listed parent) cannot be allowed.
+    /// adult, gambling or dating list (itself or under a listed parent)
+    /// cannot be allowed. Entries stored before this rule stay stored; the
+    /// filters ignore them for those lists.
     func allowRefusal(_ domain: String) -> String? {
-        AdultList.covers(domain) ? AdultList.refusal : nil
+        AdultList.alwaysBlocked(domain) ? AdultList.refusal : nil
     }
 
     func addDeviceDomain(allow: Bool, domain: String) async {

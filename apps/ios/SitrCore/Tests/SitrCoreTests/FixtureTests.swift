@@ -4,8 +4,8 @@
 /// regenerate with `npm run fixtures`.
 ///
 /// entitlement.json is deliberately not replayed here: token verification
-/// is server-side only, and the iOS app is join-only (it never even
-/// handles tokens).
+/// is server-side only (the iOS app gets its token from the claim server
+/// after an in-app purchase and only passes it on).
 import Foundation
 import Testing
 

@@ -29,8 +29,9 @@ public struct BlocklistBundle: Sendable {
     /// Verified sets keyed by file stem ("adult", "x-media", …).
     public let sets: [String: DomainSet]
     public let safeSearch: SafeSearchMap
-    /// Optional `.domains` files listed in checksums.json that were missing
-    /// or failed verification; only their switch is lost (Android: same).
+    /// Optional `.domains` files listed in checksums.json (and
+    /// strict-search-hosts.json) that were missing or failed verification;
+    /// only their switch is lost (Android: same).
     public let skipped: [String]
 
     public static func load(from directory: URL) -> Result<BlocklistBundle, SitrError> {
@@ -54,6 +55,16 @@ public struct BlocklistBundle: Sendable {
         for stem in requiredLists where sets[stem] == nil {
             return .failure(SitrError("\(stem).domains not listed in checksums.json"))
         }
+        // Strict Search is optional (Android: same): a missing or bad host
+        // map leaves only its switch inert, never the filter.
+        if let data = read(strictSearchFile), let expected = checksums[strictSearchFile],
+            sha256Hex(data) == expected.lowercased(), case .success(let map) = StrictSearchHosts.parse(data),
+            let set = try? DomainSet(domains: Array(map.hosts))
+        {
+            sets[strictSearchList] = set
+        } else {
+            skipped.append(strictSearchFile)
+        }
         // The map is checksummed too: a tampered map could point SafeSearch
         // hosts anywhere.
         guard let mapData = read("safesearch-hosts.json"), let expected = checksums["safesearch-hosts.json"],
@@ -70,12 +81,16 @@ public struct BlocklistBundle: Sendable {
     /// "doh" (encrypted-DNS bypass) exists only for the DNS filter.
     public static let optionalLists = ["violence", "doh"]
 
+    /// Strict Search's hosts, kept in `sets` under this key when the host
+    /// map verifies.
+    public static let strictSearchList = "strict-search"
+    public static let strictSearchFile = "strict-search-hosts.json"
+
     /// Port of rebuildEngine, the same inputs as the Safari blocker
-    /// (BlockerController.enabledFragments): adult always; gambling and
-    /// dating unless disabled (the household's list wins when joined);
-    /// each site in `mediaOff` adds `<site>-media.domains`; each opt-in
-    /// list switched on adds `<id>.domains`. strict-search-hosts.json is
-    /// not used: iOS has no Strict Search switch.
+    /// (BlockerController.enabledFragments): adult, gambling and dating
+    /// always; each site in `mediaOff` adds `<site>-media.domains`; each opt-in
+    /// list switched on adds `<id>.domains`; Strict Search switched on adds
+    /// the hosts of strict-search-hosts.json.
     public func snapshot(_ settings: TunnelSettings) -> DecisionSnapshot { snapshot(filterInputs(settings)) }
 }
 
@@ -85,17 +100,20 @@ public struct TunnelSettings: Equatable {
     public var disabledCategories: [String] = []
     public var mediaOff: Set<String> = []
     public var optionalOn: Set<String> = []
+    public var strictSearch = false
     public var userAllow: [String] = []
     public var userBlock: [String] = []
     public var household: HouseholdState?
 
     public init(
         disabledCategories: [String] = [], mediaOff: Set<String> = [], optionalOn: Set<String> = [],
+        strictSearch: Bool = false,
         userAllow: [String] = [], userBlock: [String] = [], household: HouseholdState? = nil
     ) {
         self.disabledCategories = disabledCategories
         self.mediaOff = mediaOff
         self.optionalOn = optionalOn
+        self.strictSearch = strictSearch
         self.userAllow = userAllow
         self.userBlock = userBlock
         self.household = household
@@ -105,6 +123,7 @@ public struct TunnelSettings: Equatable {
         disabledCategories = d.stringArray(forKey: "disabledCategories") ?? []
         mediaOff = Set(d.stringArray(forKey: "mediaOff") ?? [])
         optionalOn = Set(d.stringArray(forKey: "optionalListsOn") ?? [])
+        strictSearch = d.bool(forKey: "strictSearch")
         userAllow = d.stringArray(forKey: "userAllow") ?? []
         userBlock = d.stringArray(forKey: "userBlock") ?? []
         if let json = d.string(forKey: "householdState"),

@@ -5,16 +5,18 @@
 /// EARLIER rules, so emitting weakest layer first reproduces the ladder
 /// exactly (no managed layer on iOS v1):
 ///
-///   1. static category blocks   (compiler-emitted fragments, except adult)
+///   1. static category blocks   (compiler-emitted fragments, except the
+///                                adult, gambling and dating lists)
 ///   2. device-user blocks
 ///   3. device-user allows       → ignore-previous-rules
 ///   4. household blocks         (beats user allows: comes later)
 ///   5. household allows         → ignore-previous-rules (beats 1–4)
-///   6. the adult list           (LAST: no ignore-previous-rules comes after
+///   6. adult, gambling, dating  (LAST: no ignore-previous-rules comes after
 ///                                it, so no allow entry can cancel it)
 ///
 /// Semantics preserved: allow wins within a layer; a higher layer's block
-/// beats a lower layer's allow; nothing opens an adult-listed name.
+/// beats a lower layer's allow; nothing opens an adult-, gambling- or
+/// dating-listed name.
 /// Overflow is a surfaced error, never a truncation.
 ///
 /// Every rule is REQUEST-level: a host-anchored `url-filter` matching a
@@ -71,14 +73,15 @@ public enum SafariRules {
     }
 
     /// One rule per domain — WebKit's regex subset has no alternation.
-    static func perDomain(_ domains: [String], action: SafariRule.Action) -> [SafariRule] {
+    public static func perDomain(_ domains: [String], action: SafariRule.Action) -> [SafariRule] {
         domains.map { SafariRule(urlFilter: urlFilter(for: $0), ifDomain: nil, action: action) }
     }
 
     /// Assemble the full blocker list from the bundled static fragments and
     /// the dynamic layers. `staticRules` are the compiler-emitted rules for
     /// the ENABLED categories, in sorted-category order.
-    /// `alwaysBlock`: the adult list's rules, emitted after every allow.
+    /// `alwaysBlock`: the adult, gambling and dating rules, emitted after
+/// every allow.
     public static func build(
         staticRules: [SafariRule],
         userBlock: [String],

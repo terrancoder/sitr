@@ -64,8 +64,20 @@ extension AppModel {
         keychainInICloud = Storage.keychainInICloud
     }
 
+    /// Out of a household with a key kept from one (iCloud Keychain):
+    /// createHousehold refuses, so the screen offers neither Subscribe nor
+    /// Create. A pending create's own key does not count: its retry must run.
+    var keptKeyBlocksCreate: Bool {
+        settings.household == nil && !Family.createPending && Storage.loadRootSecret() != nil
+    }
+
     func subscribe(_ product: Product) async {
         familyMessage = nil
+        // Before the purchase: createHousehold would refuse after charging.
+        if keptKeyBlocksCreate {
+            familyMessage = HouseholdView.keptKeyRefusal
+            return
+        }
         let result: Product.PurchaseResult
         do {
             result = try await product.purchase()
@@ -106,6 +118,12 @@ extension AppModel {
                 familyMessage = HouseholdView.alreadyInHousehold
                 return
             }
+            // A kept key would be refused below anyway: say so before the
+            // claim, which would spend a token for nothing.
+            if !Family.createPending, Storage.loadRootSecret() != nil {
+                familyMessage = HouseholdView.keptKeyRefusal
+                return
+            }
             familyBusy = true
             defer { familyBusy = false }
             familyMessage = nil
@@ -137,8 +155,7 @@ extension AppModel {
                     } else if Storage.loadRootSecret() != nil {
                         // A key from iCloud Keychain: replacing it would take that
                         // household away from the user's other devices.
-                        familyMessage =
-                            "This device already holds a household key from iCloud Keychain. Join that household above, or turn off iCloud Keychain for the key first."
+                        familyMessage = HouseholdView.keptKeyRefusal
                         return
                     } else {
                         secret = SyncCrypto.generateRootSecret()
@@ -192,7 +209,9 @@ extension AppModel {
                         continue
                     }
                     familyMessage =
-                        "The household could not be created: \(created.refusal?.message ?? created.status.error ?? "unknown error")."
+                        created.refusal == .tokenUsed
+                        ? HouseholdView.tokenUsedRefusal(tokenPer: token.per, now: Family.nowMs)
+                        : "The household could not be created: \(created.refusal?.message ?? created.status.error ?? "unknown error")."
                     return
                 }
             }
@@ -218,13 +237,18 @@ extension AppModel {
         if settings.household != nil {
             await runSync()
             await refreshFamily()
-        } else if !subscribed {
-            familyMessage = familyMessage ?? "No active Sitr Family subscription was found on this Apple Account."
+        } else {
+            familyMessage =
+                familyMessage
+                ?? (subscribed
+                    ? HouseholdView.purchasesRestored
+                    : "No active Sitr Family subscription was found on this Apple Account.")
         }
     }
 
     /// "Try again" after a refusal that waits for the user.
     func retryFamilyClaim() async {
+        familyMessage = nil
         Family.update { $0 = ClaimPlan.userRetry($0) }
         await runSync()
         await refreshFamily()
@@ -233,6 +257,7 @@ extension AppModel {
     /// Move the renewal to this device (replace: true). Asked first by the
     /// view: a rebind can be made only once in 180 days.
     func renewOnThisDevice() async {
+        familyMessage = nil
         let lapsed = ClaimPlan.isLapsed(Family.loadState(), now: Family.nowMs)
         if case .refused(let reason, let retryAfter)? = await Family.claim(current: lapsed, replace: true) {
             familyMessage = Family.text(reason, retryAfter: retryAfter)
@@ -242,6 +267,7 @@ extension AppModel {
     }
 
     func setKeychainInICloud(_ on: Bool) async {
+        familyMessage = nil
         Storage.setKeychainInICloud(on)
         await refreshFamily()
     }
