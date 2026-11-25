@@ -480,11 +480,11 @@ test("the deployed entry points ignore the dev server's clock offset", async (ct
   assert.equal(r.status, 201);
 });
 
-test("the dev claim server stops with the owner steps when the StoreKit certificate is missing", () => {
+test("the dev claim server stops with the export steps when the StoreKit certificate is missing", () => {
   const r = spawnSync(process.execPath, ["--experimental-sqlite", "--no-warnings=ExperimentalWarning",
     fileURLToPath(new URL("./devClaimServer.js", import.meta.url)), "/nonexistent/StoreKitTestCertificate.cer"], {
     env: { PATH: process.env["PATH"] ?? "" }, encoding: "utf8", timeout: 10_000,
   });
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /Editor > Save Public Certificate/);
+  assert.match(r.stderr, /StoreKitChainExport/);
 });

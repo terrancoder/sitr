@@ -28,23 +28,33 @@
  *           configured product; other → a product not configured →
  *           wrong-product
  *
- * Apple (iOS): pass Xcode's StoreKit test certificate as the first argument
- * or SITR_DEV_STOREKIT_CERT. The claim server then trusts that certificate
- * (Xcode signs local StoreKit transactions with it; Apple documents it as a
- * root with no chain) and accepts only the environment `Xcode`, whose
- * tokens carry `test: true` like Sandbox ones. Without SITR_DEV_POLAR_SUBS
- * the certificate is required. Getting it (owner, once, in Xcode):
- *   1. In the Project navigator, select apps/ios/Configs/Sitr.storekit.
- *   2. Choose Editor > Save Public Certificate and save it as StoreKitTestCertificate.cer.
- *   3. Pass that file's path (keep it out of the repository), with
- *      SITR_APPLE_BUNDLE_ID=com.example.sitr SITR_APPLE_PRODUCTS=com.example.family.month=family:month
- * Still to confirm against a real Xcode receipt: the x5c chain may hold 1
- * to 3 certificates and must end in exactly this certificate.
+ * Apple (iOS): pass the certificate Xcode's local StoreKit signs
+ * transactions with as the first argument or SITR_DEV_STOREKIT_CERT. The
+ * claim server then trusts that certificate and accepts only the
+ * environment `Xcode`, whose tokens carry `test: true` like Sandbox ones.
+ * Without SITR_DEV_POLAR_SUBS the certificate is required.
+ * Which certificate (checked on Xcode 27.2, iOS simulator): the JWS x5c
+ * holds ONE self-signed P-256 certificate, "StoreKit Testing in Xcode",
+ * no Apple OIDs, valid one year from its first use on that simulator. It
+ * is NOT StoreKitTestCertificate.cer (a 2048-bit RSA "StoreKit" root that
+ * Xcode ships, and most likely what Editor > Save Public Certificate
+ * saves); a claim server given that file refuses every Xcode transaction
+ * as invalid-receipt. Export the right one headlessly, per simulator:
+ *   cd apps/ios && TEST_RUNNER_SITR_STOREKIT_CHAIN_OUT=<folder> xcodebuild test -scheme Sitr \
+ *     -destination 'platform=iOS Simulator,id=<udid>' -only-testing:SitrAppTests/StoreKitChainExport
+ * and pass <folder>/x5c-0.cer (keep it out of the repository), with
+ *   SITR_APPLE_BUNDLE_ID=com.sitrshield.sitr
+ *   SITR_APPLE_PRODUCTS=com.sitrshield.sitr.family.month=family:month,com.sitrshield.sitr.family.year=family:year
+ * Another simulator signs with its own certificate: export again there.
  *
  * Optional:
  *   SITR_DEV_CLOCK_OFFSET_MS  milliseconds added to both servers' clock
  *                             (may be negative), to walk through renewal
  *                             windows, lapse and the 180-day rule
+ *   SITR_DEV_CLOCK_FILE       a file holding milliseconds added on top,
+ *                             read at every request (missing or empty →
+ *                             0), so a test can move the clock without
+ *                             a restart (SitrAppTests/FamilyFlowTests)
  *   SITR_DEV_DIR              data folder (databases, dev keys) to reuse,
  *                             so a restart with a new offset keeps the
  *                             households and bindings; default a new temp
@@ -138,7 +148,13 @@ async function main(): Promise<void> {
   const offsetRaw = env["SITR_DEV_CLOCK_OFFSET_MS"] ?? "0";
   if (!/^-?\d{1,15}$/.test(offsetRaw)) fail("SITR_DEV_CLOCK_OFFSET_MS must be an integer (milliseconds)");
   const offset = Number(offsetRaw);
-  const now = () => Date.now() + offset;
+  const clockFile = env["SITR_DEV_CLOCK_FILE"];
+  const fileOffset = (): number => {
+    if (clockFile === undefined || clockFile === "" || !existsSync(clockFile)) return 0;
+    const v = readFileSync(clockFile, "utf8").trim();
+    return /^-?\d{1,15}$/.test(v) ? Number(v) : 0;
+  };
+  const now = () => Date.now() + offset + fileOffset();
 
   const certPath = process.argv[2] ?? env["SITR_DEV_STOREKIT_CERT"];
   let apple: AppleVerifier | undefined;
@@ -157,9 +173,9 @@ async function main(): Promise<void> {
   }
   if (apple === undefined && (subsRaw === undefined || (certPath !== undefined && certPath !== ""))) {
     fail(
-      "StoreKit test certificate missing or unreadable. In Xcode select " +
-        "apps/ios/Configs/Sitr.storekit, choose Editor > Save Public Certificate, then pass the " +
-        "saved StoreKitTestCertificate.cer path as the first argument or as SITR_DEV_STOREKIT_CERT " +
+      "StoreKit test certificate missing or unreadable. Export it with " +
+        "SitrAppTests/StoreKitChainExport (see this file's header), then pass x5c-0.cer " +
+        "as the first argument or as SITR_DEV_STOREKIT_CERT " +
         "(or set SITR_DEV_POLAR_SUBS to run with the Polar stub only).",
     );
   }
@@ -206,7 +222,7 @@ async function main(): Promise<void> {
   const modes = [subsRaw === undefined ? "" : `Polar stub (${subs.size} codes)`, apple ? "Xcode receipts" : ""];
   console.log(`dev sync server  http://127.0.0.1:${syncPort}`);
   console.log(`dev claim server http://127.0.0.1:${claimPort} (${modes.filter((m) => m !== "").join(", ")})`);
-  console.log(`data folder ${dir}${dir === given ? "" : " (removed on exit)"}; clock offset ${offset} ms`);
+  console.log(`data folder ${dir}${dir === given ? "" : " (removed on exit)"}; clock offset ${offset} ms${clockFile ? ` + ${clockFile}` : ""}`);
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) await main();
