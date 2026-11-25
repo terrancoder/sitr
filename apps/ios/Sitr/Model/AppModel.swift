@@ -161,6 +161,9 @@ final class AppModel: ObservableObject {
 
     /// True while Safari is loading new rules.
     @Published var safariUpdating = false
+    /// True while that load is Sitr's own repair (refreshStatus), not a
+    /// change the user made.
+    @Published var safariRepairing = false
     private var safariRun = CoalescedRefresh()
     #if DEBUG
     /// Last Safari apply (compile + reload), for the Diagnostics screen.
@@ -177,6 +180,7 @@ final class AppModel: ObservableObject {
                 await applySafari()
             } while safariRun.finish()
             safariUpdating = false
+            safariRepairing = false
             blockerStatus = await StatusModel.blockerStatus(settings: settings)
             screenTimeStatus = ScreenTimeController.status()
         }
@@ -271,6 +275,7 @@ final class AppModel: ObservableObject {
         // (on a 100k-rule list each try takes tens of seconds); "Fix" does.
         if blockerStatus == .stale, !healing, !safariUpdating, reloadError == nil {
             healing = true
+            safariRepairing = true
             await mutate { _ in }
             healing = false
         }
@@ -304,12 +309,16 @@ final class AppModel: ObservableObject {
     // MARK: - Sync
 
     func runSync() async {
-        guard let secret = Storage.loadRootSecret() else {
-            // A household with no key on this device (restored from a
-            // backup, say) cannot sync; say so instead of showing the last
-            // "up to date".
+        // An upgrade not done at launch (Keychain locked then): before any key is read.
+        Storage.upgradeKeyLayout()
+        // A household with no key in use (restored from a backup, say) takes
+        // the iCloud copy only if it is this household's; otherwise it
+        // cannot sync: say so instead of showing the last "up to date".
+        guard let secret = Storage.loadRootSecret() ?? (settings.household != nil ? Storage.adoptICloudCopy() : nil)
+        else {
             let message = "this device has no household key — leave the household and join again with a pairing code"
-            if settings.household != nil, settings.syncStatus.error != message {
+            // Locked (before the first unlock): no key is readable, which says nothing.
+            if settings.household != nil, settings.syncStatus.error != message, Storage.keychainReadable() {
                 await mutate { $0.syncStatus = SyncStatus(state: .error, error: message) }
             }
             return
@@ -332,29 +341,55 @@ final class AppModel: ObservableObject {
 
     // MARK: - Household actions
 
-    func joinHousehold(code: String, asChild: Bool) async {
+    func joinHousehold(code: String, asChild: Bool, givingUpPending: Bool = false) async {
         switch PairingCode.decode(code) {
         case .failure(let error):
             lastError = error.message
         case .success(let secret):
-            await joinHousehold(secret: secret, asChild: asChild)
+            await joinHousehold(secret: secret, asChild: asChild, givingUpPending: givingUpPending)
         }
+    }
+
+    /// Why joining is refused now, if it is. Read now, not from the screen:
+    /// a form left open still shows Join. Checked before the key is saved,
+    /// which would replace the household's or a pending creation's.
+    private func joinRefusal(givingUpPending: Bool) -> String? {
+        if SettingsStore.load().household != nil { return HouseholdView.alreadyInHousehold }
+        if familyBusy { return HouseholdView.creationRunning }
+        // The pending creation's key is dropped only when the user chose
+        // "Join anyway" (HouseholdView asks): the household may exist and be
+        // paid for, or the rebind spent on it.
+        if Family.createPending, !givingUpPending { return HouseholdView.giveUpWarning }
+        return nil
     }
 
     /// By pairing code, or with the key found in iCloud Keychain; both come
     /// here only through the gate, the wait and the PIN (attemptJoin).
-    func joinHousehold(secret: Data, asChild: Bool) async {
+    /// `givingUpPending`: the user answered "Join anyway".
+    func joinHousehold(secret: Data, asChild: Bool, givingUpPending: Bool = false) async {
         familyMessage = nil
-        // Read now, not from the screen: a form left open still shows Join.
-        // Before the key is saved, which would replace the household's.
-        guard SettingsStore.load().household == nil else {
-            lastError = HouseholdView.alreadyInHousehold
+        if let refusal = joinRefusal(givingUpPending: givingUpPending) {
+            lastError = refusal
+            return
+        }
+        // A round still running for an earlier household finishes before the
+        // key and the claim state change (never called from inside a round).
+        await SyncScheduler.oneRoundAtATime {}
+        if let refusal = joinRefusal(givingUpPending: givingUpPending) {
+            lastError = refusal
             return
         }
         guard Storage.saveRootSecret(secret) else {
             lastError = "The household key could not be stored on this device."
             return
         }
+        // A pending creation (given up by the user) and its claim answers (a
+        // bound-to-other-device for its secret, say) are not this household's.
+        Family.createPending = false
+        Family.saveState(ClaimState())
+        newPairingCode = nil
+        // Not on a child device: the copy is for the buyer's devices.
+        if Storage.keychainInICloud, !asChild { Storage.saveICloudCopy(secret) }
         await mutate { next in
             // Epoch 0 (as the extension does): the real household must
             // win the first merge, even one still at rev 1.
@@ -383,6 +418,10 @@ final class AppModel: ObservableObject {
     /// not arrived; refused if it has arrived since.
     func leaveHousehold(asJoinPlaceholder: Bool = false) async {
         familyMessage = nil
+        // A round still running for this household finishes first: its claim
+        // answers would otherwise land in the next household's claim state
+        // (never called from inside a round).
+        await SyncScheduler.oneRoundAtATime {}
         if asJoinPlaceholder {
             await reloadFromStore()
             if let stored = settings.household, !Household.isPinlessPlaceholder(stored) {
@@ -392,12 +431,19 @@ final class AppModel: ObservableObject {
         }
         let secret = Storage.loadRootSecret()
         let before = settings
+        // The token the unenroll write carries, taken before the claim state
+        // (the household left's, a remembered bound-to-other-device answer
+        // included) is reset: reset now, not after the unenroll, which can
+        // wait a full timeout offline while the next household is created.
+        let token = ClaimPlan.tokenToSend(Family.loadState())?.raw
         // Key first: a sync still on the network checks for it before
-        // merging, so its late result cannot bring the household back.
-        // With iCloud Keychain on, the synced key stays (for the user's other
-        // devices), so those checks also require the household to be set
-        // (SyncScheduler.stillInHousehold).
+        // merging, so its late result cannot bring the household back. The
+        // iCloud copy stays (with the switch on), so the user's devices can
+        // rejoin.
         Storage.clearRootSecret()
+        Family.saveState(ClaimState())
+        Family.createPending = false  // a leftover of a creation that did finish
+        newPairingCode = nil
         SyncScheduler.cancel()
         await mutate { next in
             next.household = nil
@@ -405,24 +451,20 @@ final class AppModel: ObservableObject {
             next.maxSeenRev = 0
             next.syncStatus = .neverSynced
         }
-        newPairingCode = nil
         // Then free this device's fair-use place, as Android does, with the
         // key held only in memory. Offline, the place stays taken. A held
         // Sitr Family token goes with the write; a lapsed household with no
         // token refuses it (402) and the place stays taken until renewal.
         if let secret, let household = before.household {
             let client = SyncClient(
-                transport: URLSessionTransport(), now: { Date().timeIntervalSince1970 * 1000 },
+                transport: SyncScheduler.transport, now: { Date().timeIntervalSince1970 * 1000 },
                 baseURL: Endpoints.sync)
             _ = await client.unenroll(
                 SyncInput(
                     rootSecret: secret, local: household,
                     maxSeenRev: before.maxSeenRev, deviceId: before.deviceId,
-                    entitlement: ClaimPlan.tokenToSend(Family.loadState())?.raw))
+                    entitlement: token))
         }
-        // The claim state belongs to the household left (a remembered
-        // bound-to-other-device answer included).
-        Family.saveState(ClaimState())
         await refreshFamily()
     }
 
@@ -448,6 +490,13 @@ final class AppModel: ObservableObject {
                 + "It stays on this device and is sent at the next successful sync. " + shown
         }
         return shown
+    }
+
+    /// The household this device is in, by id (nil in none): the screen
+    /// forgets every code it showed when this changes, also from one
+    /// household straight to another.
+    var householdIdentity: String? {
+        settings.household == nil ? nil : Storage.storedHouseholdId
     }
 
     func pairingCode() -> String? {

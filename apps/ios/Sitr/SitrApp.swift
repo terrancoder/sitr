@@ -6,13 +6,14 @@ struct SitrApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        // Before anything reads a household key (a background launch too).
+        Storage.upgradeKeyLayout()
         // Background refresh: best-effort sync; state converges on app
         // open (honest copy lives in HouseholdView).
         SyncScheduler.register {
             await SyncScheduler.syncAndApply()
         }
         Theme.applyChrome()
-        Storage.applyKeychainMode()
         #if DEBUG && SITR_DNS_FILTER
         DnsFilterDebug.writeBaseline()  // DNS filter diagnostics, Debug builds only
         #endif
@@ -26,6 +27,7 @@ struct SitrApp: App {
                 .sitrAppearance()
                 .onChange(of: scenePhase) { phase in
                     guard phase == .active else { return }
+                    Storage.upgradeKeyLayout()  // if the Keychain was locked at launch
                     DnsFilterController.resetStartingClock()
                     model.checkSafariRules()
                     Task {

@@ -1,8 +1,9 @@
-/// "Create household" on a device that kept a household key after leaving
-/// (iCloud Keychain on): refused before any claim, so no token is spent;
-/// turning the switch off keeps the key (device-only), and the way out the
-/// refusal names (join, switch off, leave) removes it. Claim and sync go to
-/// a dead local port, never to a real server. Puts the device's state back.
+/// "Create household" on a device out of a household while a copy of
+/// another household's key is kept in iCloud Keychain (after leaving it):
+/// no longer refused. The new household's key replaces the copy; the copy
+/// can still be joined before that. Claim and sync answers are stubbed
+/// (SyncScheduler.transport), the hosts are a dead local port, never a real
+/// server. Puts the device's state back.
 import SitrCore
 import StoreKit
 import StoreKitTest
@@ -12,60 +13,40 @@ import XCTest
 
 @MainActor
 final class KeptKeyCreateTests: XCTestCase {
-    private var originalSettings: AppSettings!
-    private var originalKey: Data?
-    private var originalClaimState = ClaimState()
-    private var originalPending = false
-    private var wasOn = true
+    private var snapshot: DeviceSnapshot!
+    private var fake: FakeServers!
+    private var keptKey = Data()
 
     override func setUp() async throws {
-        originalSettings = SettingsStore.load()
-        originalKey = Storage.loadRootSecret()
-        originalClaimState = Family.loadState()
-        originalPending = Family.createPending
-        wasOn = Storage.keychainInICloud
-        UserDefaults.standard.set("http://127.0.0.1:9", forKey: "SitrSyncBaseURL")
-        UserDefaults.standard.set("http://127.0.0.1:9", forKey: "SitrClaimBaseURL")
+        snapshot = DeviceSnapshot()
+        fake = DeviceSnapshot.cleanDevice()
         XCTAssertEqual(Endpoints.sync.absoluteString, "http://127.0.0.1:9")
         XCTAssertEqual(Endpoints.claim.absoluteString, "http://127.0.0.1:9")
-        // Out of a household, with a key kept from it in iCloud Keychain.
-        Storage.setKeychainInICloud(true)
-        XCTAssertTrue(Storage.saveRootSecret(SyncCrypto.generateRootSecret()))
-        Family.createPending = false
-        Family.saveState(ClaimState())
-        var s = SettingsStore.load()
-        s.household = nil
-        s.role = nil
-        SettingsStore.persist(s)
+        // Out of a household, with the copy of the one left in iCloud Keychain.
+        keptKey = SyncCrypto.generateRootSecret()
+        XCTAssertTrue(Storage.saveICloudCopy(keptKey))
     }
 
     override func tearDown() async throws {
-        UserDefaults.standard.removeObject(forKey: "SitrSyncBaseURL")
-        UserDefaults.standard.removeObject(forKey: "SitrClaimBaseURL")
-        Storage.forgetRootSecret()
-        if let originalKey { Storage.saveRootSecret(originalKey) }
-        SettingsStore.persist(originalSettings)
-        Family.saveState(originalClaimState)
-        Family.createPending = originalPending
-        Storage.setKeychainInICloud(wasOn)
+        snapshot.restore()
     }
 
-    func testCreateWithAKeptKeyIsRefusedBeforeAnyClaim() async {
-        let key = Storage.loadRootSecret()
+    func testCreateWithAKeptCopyCreatesANewHousehold() async throws {
         let model = AppModel()
-        // A credential, so a claim WOULD be sent; to the dead port it would
-        // end as "could not be reached" and record a backoff.
+        await model.refreshFamily()
+        XCTAssertTrue(model.iCloudKeyFound, "the screen asks \"Start a new household?\" first")
         await model.createHousehold(credential: "a-credential")
-        XCTAssertEqual(model.familyMessage, HouseholdView.keptKeyRefusal)
-        XCTAssertNil(Family.loadState().backoff, "no claim was attempted")
-        XCTAssertEqual(Family.loadState(), ClaimState())
-        XCTAssertEqual(Storage.loadRootSecret(), key, "the kept key is untouched")
-        XCTAssertNil(SettingsStore.load().household)
+        XCTAssertNil(model.familyMessage, model.familyMessage ?? "")
+        XCTAssertNotNil(SettingsStore.load().household, "created")
+        let key = try XCTUnwrap(Storage.loadRootSecret())
+        XCTAssertNotEqual(key, keptKey, "a new household")
+        XCTAssertEqual(fake.claimSecrets, [claimSecret(for: key)])
+        XCTAssertEqual(Storage.loadICloudCopy()?.key, key, "the new household's key replaces the copy")
+        XCTAssertFalse(model.iCloudKeyFound)
     }
 
-    /// Subscribe with a kept key: refused before StoreKit is asked, so
-    /// nobody pays for a household this device cannot create.
-    func testSubscribeWithAKeptKeyIsRefusedBeforeThePurchase() async throws {
+    /// Subscribe with a kept copy: the purchase is made and creates the household.
+    func testSubscribeWithAKeptCopyMakesThePurchase() async throws {
         let config = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Configs/Sitr.storekit")
         let session = try SKTestSession(contentsOf: config)
@@ -75,31 +56,34 @@ final class KeptKeyCreateTests: XCTestCase {
         let products = try await Product.products(for: [Entitlement.Products.monthly])
         let product = try XCTUnwrap(products.first)
         let model = AppModel()
-        XCTAssertTrue(model.keptKeyBlocksCreate, "the screen disables Subscribe and Create")
         await model.subscribe(product)
-        XCTAssertEqual(model.familyMessage, HouseholdView.keptKeyRefusal)
-        XCTAssertTrue(try session.allTransactions().isEmpty, "no purchase was made")
-        XCTAssertFalse(model.subscribed)
-        XCTAssertEqual(Family.loadState(), ClaimState())
-        XCTAssertNil(SettingsStore.load().household)
+        // (Not model.subscribed: StoreKit lists a fresh purchase in
+        // currentEntitlements a moment later, and refreshFamily re-reads it.)
+        XCTAssertFalse(session.allTransactions().isEmpty, "the purchase was made")
+        XCTAssertNil(model.familyMessage, model.familyMessage ?? "")
+        XCTAssertNotNil(SettingsStore.load().household)
+        XCTAssertNotEqual(Storage.loadRootSecret(), keptKey)
     }
 
-    func testTheRefusalsWayOutRemovesTheKey() async {
-        let key = Storage.loadRootSecret()
+    /// "Start a new household?" is decided at the tap: a copy that synced in
+    /// after the screen's last refresh still asks.
+    func testACopyThatArrivedSinceTheRefreshStillAsks() async {
+        Storage.deleteICloudCopy()
         let model = AppModel()
-        // Turning the switch off alone keeps the key, on this device only.
-        await model.setKeychainInICloud(false)
-        XCTAssertEqual(Storage.loadRootSecret(), key)
-        await model.createHousehold(credential: "a-credential")
-        XCTAssertEqual(model.familyMessage, HouseholdView.keptKeyRefusal)
-
-        // Join it (the household is not found at the dead port: a placeholder),
-        // switch off, leave: the key goes, so Create's check passes.
-        await model.joinFromICloudKey(asChild: false)
-        XCTAssertNil(model.familyMessage, "a new Family action clears the message")
-        XCTAssertNotNil(SettingsStore.load().household)
-        await model.leaveHousehold(asJoinPlaceholder: true)
-        XCTAssertNil(Storage.loadRootSecret())
+        await model.refreshFamily()
         XCTAssertFalse(model.iCloudKeyFound)
+        XCTAssertFalse(model.iCloudCopyExists())
+        Storage.saveICloudCopy(keptKey)  // arrives from another device
+        XCTAssertFalse(model.iCloudKeyFound, "the snapshot is stale")
+        XCTAssertTrue(model.iCloudCopyExists())
+    }
+
+    func testTheKeptCopyCanStillBeJoined() async {
+        let model = AppModel()
+        await model.joinFromICloudKey(asChild: false)
+        XCTAssertNil(model.familyMessage)
+        XCTAssertNotNil(SettingsStore.load().household)
+        XCTAssertEqual(Storage.loadRootSecret(), keptKey)
+        XCTAssertEqual(Storage.loadICloudCopy()?.key, keptKey)
     }
 }

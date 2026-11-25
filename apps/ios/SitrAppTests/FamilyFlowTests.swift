@@ -53,24 +53,26 @@ final class FamilyFlowTests: XCTestCase {
         let model = AppModel()
         await model.leaveHousehold()  // its unenroll still goes to the local server
         Storage.forgetRootSecret()
+        Storage.deleteICloudCopy()
         Family.saveState(ClaimState())
         Family.createPending = false
         UserDefaults.standard.removeObject(forKey: "SitrClaimBaseURL")
         UserDefaults.standard.removeObject(forKey: "SitrSyncBaseURL")
     }
 
-    /// A fresh install's state. Its new claim secret matters: the same
-    /// subscription (Xcode's test transactions all have originalTransactionId
-    /// "0") and the same secret on the same day give the same token jti, which
-    /// the sync server refuses as token-used after the first household.
+    /// A fresh install's state, with a new claim base (each household also
+    /// gets its own claim secret derived from it).
     private func freshModel() async -> AppModel {
         let model = AppModel()
         await model.leaveHousehold()
         Storage.forgetRootSecret()
-        SecItemDelete([
-            kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: "sitr-family-claim-secret",
-            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny,
-        ] as CFDictionary)
+        Storage.deleteICloudCopy()
+        for account in ["sitr-family-claim-secret", "sitr-family-claim-base-icloud"] {
+            SecItemDelete([
+                kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: account,
+                kSecAttrSynchronizable as String: kSecAttrSynchronizableAny,
+            ] as CFDictionary)
+        }
         Family.saveState(ClaimState())
         Family.createPending = false
         await model.refreshFamily()
@@ -155,7 +157,8 @@ final class FamilyFlowTests: XCTestCase {
         await relaunched.refreshFamily()
         XCTAssertFalse(relaunched.subscribed)
         Family.update { $0 = ClaimPlan.userRetry($0) }
-        let refused = await Family.claim(current: true)
+        let householdId = try XCTUnwrap(Storage.loadRootSecret().flatMap(Family.householdId))
+        let refused = await Family.claim(householdId: householdId, current: true)
         XCTAssertEqual(refused, .refused(.inactive, retryAfter: nil))
         let e = try XCTUnwrap(Family.loadState().entExp)
         XCTAssertEqual(ClaimPlan.notice(Family.loadState(), now: e), .ended(lapsed: true))
@@ -223,7 +226,8 @@ final class FamilyFlowTests: XCTestCase {
         let renewed = try XCTUnwrap(next, "StoreKit made a renewal transaction")
         XCTAssertEqual(renewed.originalID, first.originalID)
         try serverClock(Entitlement.day)
-        guard case .token(let token)? = await Family.claim(current: false) else {
+        let householdId = try XCTUnwrap(Storage.loadRootSecret().flatMap(Family.householdId))
+        guard case .token(let token)? = await Family.claim(householdId: householdId, current: false) else {
             return XCTFail("renewal claim: \(String(describing: Family.loadState().lastRefusal))")
         }
         XCTAssertGreaterThan(token.exp, e1)
@@ -258,32 +262,62 @@ final class FamilyFlowTests: XCTestCase {
         XCTAssertNotNil(Family.loadState().entExp)
     }
 
-    /// Leave with the household key kept in iCloud Keychain, then "Create
-    /// household": refused on the device before any claim (no token spent).
-    /// The way out the refusal names (join, switch off, leave) removes the key.
+    /// Create, leave, create again the same day with the same subscription:
+    /// a second household (a new household id derives a new claim secret, so
+    /// the claim gives a new token), with the iCloud Keychain switch on (the
+    /// first household's copy is kept, then replaced) and off (no copy).
     func testCreateAfterLeavingWithTheKeyKept() async throws {
         let wasOn = Storage.keychainInICloud
         defer { Storage.setKeychainInICloud(wasOn) }
-        Storage.setKeychainInICloud(true)
-        let (model, _) = try await subscribedHousehold()
-        let key = try XCTUnwrap(Storage.loadRootSecret())
-        await model.leaveHousehold()
-        XCTAssertEqual(Storage.loadRootSecret(), key, "kept for the other devices")
-        XCTAssertTrue(model.iCloudKeyFound)
-        let before = Family.loadState()
-        await model.createHousehold()
-        XCTAssertEqual(model.familyMessage, HouseholdView.keptKeyRefusal)
-        XCTAssertEqual(Family.loadState(), before, "no claim was recorded")
-        XCTAssertNil(model.settings.household)
+        for on in [true, false] {
+            Storage.setKeychainInICloud(on)
+            let (model, _) = try await subscribedHousehold()
+            let first = try XCTUnwrap(Storage.loadRootSecret())
+            XCTAssertEqual(Storage.loadICloudCopy()?.key, on ? first : nil, "on: \(on)")
+            await model.leaveHousehold()
+            XCTAssertNil(Storage.loadRootSecret(), "the key in use goes")
+            XCTAssertEqual(Storage.loadICloudCopy()?.key, on ? first : nil, "on: kept for the other devices")
+            XCTAssertEqual(model.iCloudKeyFound, on)
 
-        await model.joinFromICloudKey(asChild: false)
-        XCTAssertNil(model.familyMessage, model.familyMessage ?? "")
-        XCTAssertEqual(model.settings.syncStatus.state, .ok, model.settings.syncStatus.describe)
-        await model.setKeychainInICloud(false)
-        XCTAssertEqual(Storage.loadRootSecret(), key, "switching off alone keeps the key")
+            await model.createHousehold()
+            XCTAssertNil(model.familyMessage, "on: \(on): \(model.familyMessage ?? "")")
+            XCTAssertNotNil(model.settings.household, "a second household, on: \(on)")
+            XCTAssertEqual(model.settings.syncStatus.state, .ok, model.settings.syncStatus.describe)
+            let second = try XCTUnwrap(Storage.loadRootSecret())
+            XCTAssertNotEqual(Family.householdId(second), Family.householdId(first))
+            XCTAssertEqual(Storage.loadICloudCopy()?.key, on ? second : nil, "on: the copy is the new household's")
+            XCTAssertFalse(model.iCloudKeyFound)
+            await model.leaveHousehold()
+            Storage.deleteICloudCopy()
+            session.clearTransactions()
+        }
+    }
+
+    /// Rejoining an existing household on the device that holds the purchase
+    /// (leave, then join with its pairing code): its own claim gets a test
+    /// token, so it knows the household is a test household and shows no
+    /// "Renewal is due. Waiting for renewal…" notice; the pairing code of the
+    /// household created is not kept after the leave.
+    func testRejoinOnThePurchasingDeviceShowsNoRenewalNotice() async throws {
+        let (model, _) = try await subscribedHousehold()
+        let code = try XCTUnwrap(model.newPairingCode)
         await model.leaveHousehold()
-        XCTAssertNil(Storage.loadRootSecret())
-        XCTAssertFalse(model.iCloudKeyFound)
+        XCTAssertNil(model.newPairingCode)
+        // A join claims with Transaction.latest, which lists a fresh purchase
+        // a moment later (the create used the purchase result itself).
+        for _ in 0..<20 where await Family.latestTransaction() == nil {
+            try await Task.sleep(nanoseconds: 250_000_000)
+        }
+        await model.joinHousehold(code: code, asChild: false)
+        XCTAssertNotNil(model.settings.household)
+        await model.runSync()
+        await model.refreshFamily()
+        XCTAssertEqual(model.settings.syncStatus.state, .ok, model.settings.syncStatus.describe)
+        let state = Family.loadState()
+        XCTAssertTrue(state.testHousehold, "the joined device's own claim got a test token: \(state)")
+        XCTAssertNotNil(state.entExp)
+        XCTAssertEqual(model.familyNotice, .none, Family.text(model.familyNotice) ?? "")
+        XCTAssertNil(model.newPairingCode)
     }
 
     /// Lapse: the subscription expires and the servers' clock passes E. A

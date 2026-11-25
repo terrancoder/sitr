@@ -44,23 +44,46 @@ struct HouseholdView: View {
         .onChange(of: scenePhase) { phase in
             if phase != .active { hidePairingCode() }
         }
-        // Joined (the key is stored: the join took) or left: the typed code,
-        // the role and "PIN updated." belong to the screen before. A failed
-        // join changes nothing here, so a typo stays to be corrected.
-        .onChange(of: model.settings.household == nil) { _ in
+        // Joined (the key is stored: the join took), created or left, also
+        // from one household straight to another: the typed code, the role,
+        // "PIN updated." and any pairing code shown belong to the household
+        // before. (The model's newPairingCode is the model's: create sets it.)
+        // A failed join changes nothing here, so a typo stays to be corrected.
+        .onChange(of: model.householdIdentity) { _ in
             code = ""
             asChild = false
             pinUpdated = false
+            revealedCode = nil
         }
-        .alert("Renew on this device?", isPresented: $model.askReplace) {
-            Button("Renew here") {
-                attempt(Gate.subscriptionGatedAs, "Renew on this device") {
+        .alert("Start the household on this device?", isPresented: $model.askReplace) {
+            Button("Start here") {
+                attempt(Gate.subscriptionGatedAs, "Start the household on this device") {
                     Task { await model.createHousehold(replace: true) }
                 }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(Self.replaceWarning)
+            Text(Self.startHereWarning)
+        }
+        .alert("Start a new household?", isPresented: $confirmStartNew) {
+            // On the next run loop, after this alert: a rebind question raised
+            // while it closes would be dropped (the note under Create stays).
+            Button("Start") { DispatchQueue.main.async(execute: startNew) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(Self.startNewWarning)
+        }
+        .alert("Give up the unfinished household?", isPresented: $confirmGiveUp) {
+            Button("Join anyway") { giveUpJoin() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(Self.giveUpWarning)
+        }
+        .alert("Remove the kept key?", isPresented: $confirmRemoveKept) {
+            Button("Remove", role: .destructive) { removeKept() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(Self.removeKeptWarning)
         }
         .alert("Renew on this device?", isPresented: $confirmRenewHere) {
             // Gated after the question: an alert raised while the PIN sheet
@@ -91,7 +114,9 @@ struct HouseholdView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(
-                "This device forgets the household. If no other device has the pairing code, the household can't be joined again."
+                model.keepsRejoinableCopy()
+                    ? "This device forgets the household. Your Apple devices can rejoin it with the key kept in iCloud Keychain."
+                    : "This device forgets the household. If no other device has the pairing code, the household can't be joined again."
             )
         }
         .sheet(isPresented: $showScanner) {
@@ -117,9 +142,34 @@ struct HouseholdView: View {
     @State private var asChild = false
     @State private var showScanner = false
     @State private var confirmRenewHere = false
+    /// Create or Subscribe, held for "Start a new household?" (a copy of
+    /// another household's key is in iCloud Keychain).
+    @State private var startNew: () -> Void = {}
+    @State private var confirmStartNew = false
+    /// A join held for "Give up the unfinished household?".
+    @State private var giveUpJoin: () -> Void = {}
+    @State private var confirmGiveUp = false
+    /// "Remove from iCloud Keychain", or the switch turned off out of a
+    /// household, held for "Remove the kept key?".
+    @State private var removeKept: () -> Void = {}
+    @State private var confirmRemoveKept = false
 
     static let replaceWarning =
         "Another device renews this subscription. Moving the renewal here can be done only once in 180 days."
+    static let startHereWarning =
+        "This subscription renews another household. Moving the renewal here can be done once in 180 days. "
+        + "The other household keeps working until the end of its current period, then becomes read-only."
+    static let startNewWarning =
+        "Your other Apple devices will be offered the new household instead of the old one. "
+        + "Devices already in the old household stay in it."
+    static let giveUpWarning =
+        "A household was being created on this device and did not finish. Joining another household gives it up. "
+        + "If it was already created, it can no longer be reached from this device."
+    static let removeKeptWarning = "Your Apple devices will need the pairing code to rejoin that household."
+    static let startHereNote =
+        "This subscription renews another household. To start the household on this device, tap Create household again."
+    static let keyNotSaved = "Sitr could not save a key on this device. Restart the device and try again."
+    static let creationRunning = "A household is being created on this device. Try again when it has finished."
     static let privacyURL = URL(string: "https://sitrshield.com/privacy")!
     /// Apple's standard licence agreement until Sitr publishes its own terms.
     static let termsURL = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
@@ -152,8 +202,10 @@ struct HouseholdView: View {
             PrimaryButton("Join") {
                 // Held by "wait before loosening": the household's settings
                 // arrive by sync and may be looser than this device's.
-                attemptJoin {
-                    Task { await model.joinHousehold(code: code, asChild: asChild) }
+                askingToGiveUp { givingUp in
+                    attemptJoin {
+                        Task { await model.joinHousehold(code: code, asChild: asChild, givingUpPending: givingUp) }
+                    }
                 }
             }
             .disabled(code.isEmpty)
@@ -165,11 +217,17 @@ struct HouseholdView: View {
         if model.iCloudKeyFound {
             SitrCard {
                 CardTitle("Household key in iCloud Keychain")
-                para("This device holds the key of a household, kept in iCloud Keychain.")
+                para("A household's key is kept in iCloud Keychain. Your Apple devices can rejoin that household with it.")
                 SecondaryButton("Join this household") {
-                    attemptJoin {
-                        Task { await model.joinFromICloudKey(asChild: asChild) }
+                    askingToGiveUp { givingUp in
+                        attemptJoin {
+                            Task { await model.joinFromICloudKey(asChild: asChild, givingUpPending: givingUp) }
+                        }
                     }
+                }
+                SecondaryButton("Remove from iCloud Keychain") {
+                    removeKept = { Task { await model.removeICloudKey() } }
+                    confirmRemoveKept = true
                 }
             }
         }
@@ -209,8 +267,22 @@ struct HouseholdView: View {
 
     // MARK: - Subscribe (Sitr Family)
 
-    /// The model refuses Subscribe and Create on this device (a kept household key).
-    private var keptKey: Bool { model.keptKeyBlocksCreate }
+    /// Asked first when a copy of another household's key is in iCloud
+    /// Keychain (before paying, for Subscribe).
+    private func confirmingNewHousehold(_ action: @escaping () -> Void) {
+        guard model.iCloudCopyExists() else { return action() }
+        startNew = action
+        confirmStartNew = true
+    }
+
+    /// A creation still pending on this device (its key kept for the retry):
+    /// asked first, then gated (the gate's sheet or alert runs after this
+    /// alert, as for Renew). `join` gets whether the user chose to give it up.
+    private func askingToGiveUp(_ join: @escaping (Bool) -> Void) {
+        guard Family.createPending else { return join(false) }
+        giveUpJoin = { join(true) }
+        confirmGiveUp = true
+    }
 
     @ViewBuilder private var subscribeSection: some View {
         // App Review: title, length, price and both links stay clearly visible.
@@ -219,9 +291,9 @@ struct HouseholdView: View {
             if model.subscribed {
                 para("Your Sitr Family subscription is active.")
                 PrimaryButton(model.familyBusy ? "Creating household…" : "Create household") {
-                    Task { await model.createHousehold() }
+                    confirmingNewHousehold { Task { await model.createHousehold() } }
                 }
-                .disabled(model.familyBusy || keptKey)
+                .disabled(model.familyBusy)
             } else {
                 para("Sitr Family: one household, its lists and settings on all its devices, end-to-end encrypted.")
                 if model.products.isEmpty {
@@ -231,11 +303,9 @@ struct HouseholdView: View {
                     productRow(
                         price: product.displayPrice + Self.perPeriod(product), name: product.displayName,
                         length: Self.length(product), id: product.id
-                    ) { Task { await model.subscribe(product) } }
+                    ) { confirmingNewHousehold { Task { await model.subscribe(product) } } }
                 }
             }
-            // Said before the tap, not as an error after it (or after paying).
-            if keptKey { Note(Self.keptKeyRefusal) }
             familyMessageSection
             RowDivider()
             SecondaryButton("Restore Purchases") { Task { await model.restorePurchases() } }
@@ -260,7 +330,7 @@ struct HouseholdView: View {
             para(name)
             Note(length)
             PrimaryButton("Subscribe", action: subscribe)
-                .disabled(model.familyBusy || keptKey)
+                .disabled(model.familyBusy)
                 .accessibilityIdentifier("subscribe.\(id)")
                 .padding(.top, 6)
         }
@@ -268,11 +338,15 @@ struct HouseholdView: View {
 
     static let familyMessageID = "family.message"
     static let purchasesRestored = "Purchases restored. Your Sitr Family subscription is active."
-    static let keptKeyRefusal =
-        "This device still holds the key of an existing household, kept by iCloud Keychain, so a new household "
-        + "can't be created here. Rejoin it with \"Join this household\" above. To start a new household "
-        + "instead: join it, make sure \"Keep the household key in iCloud Keychain\" is off, then leave it. "
-        + "Turning that switch off also removes the key from your other Apple devices."
+    /// Create refused with replacement-used: the date from `retry_after`
+    /// (the user's locale, date only).
+    static func replacementUsedAtCreate(retryAfter: Double?) -> String {
+        guard let retryAfter else {
+            return "The renewal was moved recently. A new household can be started in up to 180 days."
+        }
+        let date = Date(timeIntervalSince1970: retryAfter / 1000).formatted(date: .long, time: .omitted)
+        return "The renewal was moved recently. A new household can be started on \(date)."
+    }
     static let tokenUsedRefusal =
         "This subscription has already created a household this month, so it cannot create another one yet. "
         + "Rejoin that household with its pairing code, or create a new one next month."
@@ -296,7 +370,7 @@ struct HouseholdView: View {
 
     /// Under the button that caused it (Create / Subscribe / Restore, or the renewal card's).
     @ViewBuilder private var familyMessageSection: some View {
-        if let message = model.familyMessage, !(keptKey && message == Self.keptKeyRefusal) {
+        if let message = model.familyMessage {
             Text(message)
                 .font(.subheadline)
                 .foregroundStyle(message == Self.purchasesRestored ? Theme.green : Theme.alert)
@@ -311,12 +385,26 @@ struct HouseholdView: View {
                 "Keep the household key in iCloud Keychain",
                 isOn: Binding(
                     get: { model.keychainInICloud },
-                    set: { on in Task { await model.setKeychainInICloud(on) } })
+                    set: { on in
+                        // Off with no household here deletes what may be the
+                        // only key left of one: asked first; Cancel keeps it on.
+                        if !on, model.settings.household == nil, model.keptKeyExists() {
+                            model.objectWillChange.send()  // the switch snaps back until answered
+                            removeKept = { Task { await model.setKeychainInICloud(false) } }
+                            confirmRemoveKept = true
+                        } else {
+                            Task { await model.setKeychainInICloud(on) }
+                        }
+                    })
             )
             Note(
-                model.keychainInICloud
-                    ? "Your other Apple devices get the household key and the renewal key, so they can rejoin and renew."
-                    : "The keys stay on this device only. Turning this off removes the iCloud copies from your other devices too."
+                !model.keychainInICloud
+                    ? "The key stays on this device only. Turning this off removes the copy kept in iCloud Keychain; devices already in the household keep working."
+                    : model.settings.household == nil
+                        ? "Your other Apple devices can rejoin a household you create or join here, and renew it."
+                        : model.settings.role == "child"
+                            ? "On a child device the household key is not copied to iCloud Keychain."
+                            : "Your other Apple devices can rejoin this household and renew it."
             )
         }
     }

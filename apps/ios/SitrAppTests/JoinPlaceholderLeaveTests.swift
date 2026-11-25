@@ -10,21 +10,16 @@ import XCTest
 
 @MainActor
 final class JoinPlaceholderLeaveTests: XCTestCase {
-    private var originalSettings: AppSettings!
-    private var originalKey: Data?
+    private var snapshot: DeviceSnapshot!
 
     override func setUp() async throws {
-        originalSettings = SettingsStore.load()
-        originalKey = Storage.loadRootSecret()
+        snapshot = DeviceSnapshot()
         UserDefaults.standard.set("http://127.0.0.1:9", forKey: "SitrSyncBaseURL")
         XCTAssertTrue(Storage.saveRootSecret(SyncCrypto.generateRootSecret()))
     }
 
     override func tearDown() async throws {
-        UserDefaults.standard.removeObject(forKey: "SitrSyncBaseURL")
-        Storage.forgetRootSecret()
-        if let originalKey { Storage.saveRootSecret(originalKey) }
-        SettingsStore.persist(originalSettings)
+        snapshot.restore()
     }
 
     private func store(_ household: HouseholdState?, role: String?, status: SyncStatus = .neverSynced) {
@@ -89,6 +84,7 @@ final class JoinPlaceholderLeaveTests: XCTestCase {
         await model.joinHousehold(code: PairingCode.encode(rootSecret: SyncCrypto.generateRootSecret()), asChild: false)
         XCTAssertEqual(model.lastError, refusal)
         model.lastError = nil
+        Storage.saveICloudCopy(SyncCrypto.generateRootSecret())  // a copy offered by another device
         await model.joinFromICloudKey(asChild: true)
         XCTAssertEqual(model.lastError, refusal)
         await model.createHousehold()

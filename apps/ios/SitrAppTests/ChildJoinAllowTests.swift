@@ -10,17 +10,11 @@ import XCTest
 @MainActor
 final class ChildJoinAllowTests: XCTestCase {
     func testAChildJoinEmptiesTheDeviceAllowListAndAGuardianJoinKeepsIt() async {
-        let originalSettings = SettingsStore.load()
-        let originalKey = Storage.loadRootSecret()
+        // Joining also writes the iCloud copy: the snapshot puts it back.
+        let snapshot = DeviceSnapshot()
         UserDefaults.standard.set("http://127.0.0.1:9", forKey: "SitrSyncBaseURL")
         UserDefaults.standard.set("http://127.0.0.1:9", forKey: "SitrClaimBaseURL")
-        defer {
-            UserDefaults.standard.removeObject(forKey: "SitrSyncBaseURL")
-            UserDefaults.standard.removeObject(forKey: "SitrClaimBaseURL")
-            Storage.forgetRootSecret()
-            if let originalKey { Storage.saveRootSecret(originalKey) }
-            SettingsStore.persist(originalSettings)
-        }
+        defer { snapshot.restore() }
         XCTAssertEqual(Endpoints.sync.absoluteString, "http://127.0.0.1:9")
 
         for asChild in [false, true] {
@@ -31,6 +25,7 @@ final class ChildJoinAllowTests: XCTestCase {
             s.userBlock = ["example.net"]
             SettingsStore.persist(s)
             Storage.forgetRootSecret()
+            Family.createPending = false  // a join never drops a pending creation unasked
 
             let model = AppModel()
             await model.joinHousehold(secret: SyncCrypto.generateRootSecret(), asChild: asChild)

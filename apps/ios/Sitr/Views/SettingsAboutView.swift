@@ -89,7 +89,8 @@ struct SettingsAboutView: View {
         encrypted settings blob with sync.sitrshield.com — \
         unreadable by the server, tied to no account or email. With \
         a Sitr Family subscription bought in the app, it also sends \
-        Apple's signed purchase record and a random device secret to \
+        Apple's signed purchase record and a secret derived for the \
+        household from a random value kept on the device to \
         claim.sitrshield.com when it creates the household, and about \
         once a month to renew it. Apple's App Store handles the \
         purchase and supplies the subscription's price. Without a \
@@ -114,7 +115,8 @@ struct SettingsAboutView: View {
         encrypted settings blob with sync.sitrshield.com — \
         unreadable by the server, tied to no account or email. With \
         a Sitr Family subscription bought in the app, it also sends \
-        Apple's signed purchase record and a random device secret to \
+        Apple's signed purchase record and a secret derived for the \
+        household from a random value kept on the device to \
         claim.sitrshield.com when it creates the household, and about \
         once a month to renew it. Apple's App Store handles the \
         purchase and supplies the subscription's price. Without a \

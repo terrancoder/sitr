@@ -5,6 +5,7 @@
 ///
 /// The claim call goes through the same SyncTransport as the sync client —
 /// still the app's only network call site, now with a second host.
+import CryptoKit
 import Foundation
 
 public enum Entitlement {
@@ -143,6 +144,21 @@ public struct ClaimRequest: Sendable {
     }
 }
 
+/// The claim secret sent for one household: HMAC-SHA-256(key = the base,
+/// "sitr-claim-secret v1" ‖ 0x00 ‖ household id). The base (32 random bytes,
+/// the synced Keychain item) is never sent. The household id is the
+/// lowercase hex id the blob is stored under, as UTF-8. Every device sharing
+/// the base derives the same secret for the same household; a new household
+/// gets a new secret.
+public enum ClaimSecret {
+    public static func derive(base: Data, householdId: String) -> Data {
+        var message = Data("sitr-claim-secret v1".utf8)
+        message.append(0)
+        message.append(Data(householdId.utf8))
+        return Data(HMAC<SHA256>.authenticationCode(for: message, using: SymmetricKey(data: base)))
+    }
+}
+
 public struct ClaimClient {
     let transport: SyncTransport
     let baseURL: URL
@@ -178,11 +194,11 @@ public struct ClaimClient {
             return .token(token)
         }
         if status == 429 || status >= 500 {
-            return .unavailable("claim service unavailable (\(status))")
+            return .unavailable("the claim service answered \(status)")
         }
         // Not the claim API's JSON (no claim route on that host): as no network.
         guard let error = json?["error"] as? String else {
-            return .unavailable("the claim service is not reachable (\(status))")
+            return .unavailable("the claim service is not reachable: it answered \(status)")
         }
         let reason = ClaimReason(rawValue: error) ?? .unrecognized
         let retryAfter = (json?["retry_after"] as? NSNumber)?.doubleValue
@@ -367,6 +383,18 @@ public enum ClaimPlan {
             s.backoff = next
             s.notBefore = now + next
         }
+        return s
+    }
+
+    /// iOS: `record` for a claim made for the household this device is in.
+    /// A test token extends only a test household (§Test households), so a
+    /// device that receives one knows it is in one however it entered it,
+    /// by a join too (`created` marks only the creating device).
+    public static func recordOwnClaim(
+        _ outcome: ClaimOutcome, current: Bool, state: ClaimState, now: Double
+    ) -> ClaimState {
+        var s = record(outcome, current: current, state: state, now: now)
+        if case .token(let t) = outcome, t.test { s.testHousehold = true }
         return s
     }
 

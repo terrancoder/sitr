@@ -45,7 +45,9 @@ enum SyncScheduler {
             forTaskWithIdentifier: taskIdentifier, using: nil
         ) { task in
             // Without a household there is nothing to sync and no reason to
-            // be woken again; joining one schedules the next run.
+            // be woken again; joining one schedules the next run. The upgrade
+            // first: on a device not yet upgraded the key is not there yet.
+            Storage.upgradeKeyLayout()
             guard Storage.loadRootSecret() != nil else {
                 task.setTaskCompleted(success: true)
                 return
@@ -74,6 +76,7 @@ enum SyncScheduler {
     /// at once; Safari follows, and its checksum is recorded only when it
     /// accepted the rules (otherwise status shows red on the next check).
     static func syncAndApply() async {
+        Storage.upgradeKeyLayout()  // not done at launch if the Keychain was locked then
         guard let secret = Storage.loadRootSecret() else { return }
         let merged: AppSettings? = await oneRoundAtATime {
             let started = SettingsStore.load()
@@ -94,7 +97,8 @@ enum SyncScheduler {
         _ = await BlockerController.applyIfNeeded(next)
     }
 
-    /// The transport syncNow uses; tests put a stub here (Debug only).
+    /// The transport syncNow, the claim and the creating write use; tests
+    /// put a stub here (Debug only).
     #if DEBUG
     static var transport: SyncTransport = URLSessionTransport()
     #else
@@ -143,8 +147,8 @@ enum SyncScheduler {
     /// the held token on the write; the answer's `E` and any `402 lapsed`
     /// go back into the claim state.
     static func syncNow(settings: AppSettings) async -> AppSettings {
-        // A key found in iCloud Keychain is not membership: joining it goes
-        // through the gate (HouseholdView), which sets the household first.
+        // An iCloud copy is never read here: joining it goes through the
+        // gate (HouseholdView), which sets the household first.
         // Cancelled while queued (a background refresh's expiry): no round.
         guard !Task.isCancelled, let secret = Storage.loadRootSecret(), let local = settings.household,
             let householdId = Family.householdId(secret)
@@ -213,14 +217,15 @@ enum SyncScheduler {
         return next
     }
 
-    /// "Did the user leave meanwhile?" The stored key alone no longer says:
-    /// with iCloud Keychain on, it stays after a leave. Also true only while
-    /// the stored settings still hold a household.
+    /// "Did the user leave meanwhile?" The key in use is still the same and
+    /// the stored settings still hold a household (a pending creation's key
+    /// alone is not membership).
     static func stillInHousehold(_ secret: Data) -> Bool {
         Storage.loadRootSecret() == secret && SettingsStore.load().household != nil
     }
 
     static func observe(_ outcome: SyncOutcome, householdId: String, forced: String? = nil) {
+        guard Family.inUse(householdId) else { return }  // left meanwhile: not the new household's
         Family.update {
             $0 = ClaimPlan.observe(
                 entExp: outcome.entExp, lapsedResponse: outcome.refusal == .lapsed,

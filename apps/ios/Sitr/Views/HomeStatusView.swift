@@ -172,7 +172,7 @@ struct HomeStatusView: View {
             // proven), not red (nothing failed).
             quietHero(
                 icon: "arrow.triangle.2.circlepath", tint: Theme.inkSoft, title: "Updating Safari rules…",
-                text: SafariUpdatingText.line(dnsFilterOn: model.dnsFilterStatus == .on),
+                text: SafariUpdatingText.line(dnsFilterOn: model.dnsFilterStatus == .on, repair: model.safariRepairing),
                 id: "status.updating")
         }
     }
@@ -307,8 +307,12 @@ private struct ProtectionRow: View {
 /// block lists while Safari compiles a change that is already saved.
 enum SafariUpdatingText {
     /// "Uses them already" only when the filter is actually running.
-    static func line(dnsFilterOn: Bool) -> String {
-        "Your change is saved. Safari is loading the new rules, which can take several seconds."
+    /// `repair`: Sitr rewrites its rules on its own (the rules file check
+    /// found them missing or changed); the user changed nothing.
+    static func line(dnsFilterOn: Bool, repair: Bool = false) -> String {
+        (repair
+            ? "Sitr is writing its rules again. Safari is loading them, which can take several seconds."
+            : "Your change is saved. Safari is loading the new rules, which can take several seconds.")
             + (dnsFilterOn ? " The DNS filter uses them already." : "")
     }
 }

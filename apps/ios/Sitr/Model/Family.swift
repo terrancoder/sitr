@@ -61,8 +61,9 @@ enum Family {
 
     static var nowMs: Double { Date().timeIntervalSince1970 * 1000 }
 
-    /// A household key made for a creation that has had no definite answer
-    /// yet (App Group storage).
+    /// The key in use was made for a creation whose household does not exist
+    /// yet (App Group storage). Cleared when it exists, or when a join
+    /// replaces the key.
     static var createPending: Bool {
         get { Storage.defaults.bool(forKey: "familyCreatePending") }
         set { Storage.defaults.set(newValue, forKey: "familyCreatePending") }
@@ -91,22 +92,30 @@ enum Family {
         return false
     }
 
-    /// One claim with this device's credential and claim secret. nil: no
-    /// credential (no purchase on this Apple ID), no claim secret, or a
-    /// child-role device, which never claims.
+    /// One claim for household `householdId`, with this device's credential
+    /// and the claim secret derived for that household from the claim base.
+    /// nil: no credential (no purchase on this Apple ID), no claim base, or
+    /// a child-role device, which never claims.
     /// `credential`: the just-purchased transaction (right after a purchase
     /// `Transaction.latest` may not list it yet); otherwise the latest one.
-    static func claim(current: Bool, replace: Bool = false, credential: String? = nil) async -> ClaimOutcome? {
+    static func claim(
+        householdId: String, current: Bool, replace: Bool = false, credential: String? = nil
+    ) async -> ClaimOutcome? {
         guard ClaimPlan.mayClaim(role: SettingsStore.load().role.flatMap(HouseholdRole.init(rawValue:))) else {
             return nil
         }
         var jws = credential
         if jws == nil { jws = await latestTransaction()?.jwsRepresentation }
-        guard let credential = jws, let secret = Storage.claimSecret() else { return nil }
-        let client = ClaimClient(transport: URLSessionTransport(), baseURL: Endpoints.claim)
+        guard let credential = jws, let base = Storage.claimBase() else { return nil }
+        let secret = ClaimSecret.derive(base: base, householdId: householdId)
+        let client = ClaimClient(transport: SyncScheduler.transport, baseURL: Endpoints.claim)
         let outcome = await client.claim(
             ClaimRequest(credential: credential, claimSecret: secret, replace: replace, current: current))
-        update { $0 = ClaimPlan.record(outcome, current: current, state: $0, now: nowMs) }
+        // The claim state is the household in use's: an answer for one left
+        // (or replaced) while the claim was out is not recorded.
+        if inUse(householdId) {
+            update { $0 = ClaimPlan.recordOwnClaim(outcome, current: current, state: $0, now: nowMs) }
+        }
         return outcome
     }
 
@@ -119,7 +128,13 @@ enum Family {
             loadState(), now: nowMs, householdId: householdId, random: { Double.random(in: 0..<1) })
         saveState(drawn)
         guard decision.claim else { return nil }
-        return await claim(current: decision.current)
+        return await claim(householdId: householdId, current: decision.current)
+    }
+
+    /// Whether `householdId` is the household of the key in use (a pending
+    /// creation's included).
+    static func inUse(_ householdId: String) -> Bool {
+        Storage.loadRootSecret().flatMap(Self.householdId) == householdId
     }
 
     /// The household's id, as the sync server knows it.

@@ -60,24 +60,12 @@ extension AppModel {
         familyEnd = inHousehold ? state.entExp : nil
         familyStopped = state.stopped
         offersReplace = inHousehold && ClaimPlan.offersReplace(state, now: now)
-        iCloudKeyFound = !inHousehold && Storage.loadRootSecret() != nil
+        iCloudKeyFound = !inHousehold && Storage.loadICloudCopy() != nil
         keychainInICloud = Storage.keychainInICloud
-    }
-
-    /// Out of a household with a key kept from one (iCloud Keychain):
-    /// createHousehold refuses, so the screen offers neither Subscribe nor
-    /// Create. A pending create's own key does not count: its retry must run.
-    var keptKeyBlocksCreate: Bool {
-        settings.household == nil && !Family.createPending && Storage.loadRootSecret() != nil
     }
 
     func subscribe(_ product: Product) async {
         familyMessage = nil
-        // Before the purchase: createHousehold would refuse after charging.
-        if keptKeyBlocksCreate {
-            familyMessage = HouseholdView.keptKeyRefusal
-            return
-        }
         let result: Product.PurchaseResult
         do {
             result = try await product.purchase()
@@ -108,28 +96,39 @@ extension AppModel {
         }
     }
 
-    /// Claim, then create the household on the sync server, then show the
-    /// pairing code. The key is saved before the creating write and kept
-    /// (Family.createPending) until a definite answer, so a retry after a
-    /// lost answer finds the same household.
+    /// Make the household's key (hence its id, which derives the claim
+    /// secret), claim, create the household on the sync server, show the
+    /// pairing code. The key is saved before the first claim and kept
+    /// (Family.createPending) until the household exists: across refusals,
+    /// a lost answer, an abandoned attempt and a relaunch, every retry
+    /// derives the same claim secret and finds the same household.
     func createHousehold(replace: Bool = false, credential: String? = nil) async {
         await serial { [self] in
             guard SettingsStore.load().household == nil else {
                 familyMessage = HouseholdView.alreadyInHousehold
                 return
             }
-            // A kept key would be refused below anyway: say so before the
-            // claim, which would spend a token for nothing.
-            if !Family.createPending, Storage.loadRootSecret() != nil {
-                familyMessage = HouseholdView.keptKeyRefusal
-                return
-            }
             familyBusy = true
             defer { familyBusy = false }
             familyMessage = nil
+            askReplace = false  // a question raised but never shown is not left set
+            guard let secret = pendingHouseholdKey(), let id = Family.householdId(secret) else {
+                familyMessage = "The household key could not be stored on this device."
+                return
+            }
+            // The claim base, before the claim: a failed write is not "no
+            // purchase". Nothing half-made blocks a retry (the pending key is
+            // kept; no base was stored).
+            guard Storage.claimBase() != nil else {
+                familyMessage = HouseholdView.keyNotSaved
+                return
+            }
             let credential = credential ?? purchasedCredential
             Family.update { $0 = ClaimPlan.userRetry($0) }
-            guard var outcome = await Family.claim(current: false, replace: replace, credential: credential) else {
+            guard
+                var outcome = await Family.claim(
+                    householdId: id, current: false, replace: replace, credential: credential)
+            else {
                 familyMessage = "No Sitr Family purchase was found on this Apple Account. Subscribe, or use Restore Purchases."
                 return
             }
@@ -137,6 +136,13 @@ extension AppModel {
                 switch outcome {
                 case .refused(.boundToOtherDevice, _) where !replace:
                     askReplace = true
+                    // Stays if the question could not be shown (raised while
+                    // another alert was closing); Create asks again.
+                    familyMessage = HouseholdView.startHereNote
+                    return
+                case .refused(.replacementUsed, let retryAfter):
+                    familyMessage = HouseholdView.replacementUsedAtCreate(retryAfter: retryAfter)
+                    await finishUnfinished()  // finally refused
                     return
                 case .refused(let reason, let retryAfter):
                     familyMessage = Family.text(reason, retryAfter: retryAfter)
@@ -146,35 +152,17 @@ extension AppModel {
                     familyMessage = "The subscription service could not be reached (\(why)). Try again in a moment."
                     return
                 case .token(let token):
-                    // One key per creation attempt, kept across retries: if a
-                    // write created the household but its answer was lost,
-                    // the retry finds that household (the token is single-use).
-                    let secret: Data
-                    if Family.createPending, let pending = Storage.loadRootSecret() {
-                        secret = pending
-                    } else if Storage.loadRootSecret() != nil {
-                        // A key from iCloud Keychain: replacing it would take that
-                        // household away from the user's other devices.
-                        familyMessage = HouseholdView.keptKeyRefusal
-                        return
-                    } else {
-                        secret = SyncCrypto.generateRootSecret()
-                        guard Storage.saveRootSecret(secret) else {
-                            familyMessage = "The household key could not be stored on this device."
-                            return
-                        }
-                        Family.createPending = true
-                    }
-                    guard let id = Family.householdId(secret) else { return }
                     let client = SyncClient(
-                        transport: URLSessionTransport(), now: { Family.nowMs }, baseURL: Endpoints.sync)
+                        transport: SyncScheduler.transport, now: { Family.nowMs }, baseURL: Endpoints.sync)
                     let created = await client.syncOnce(
                         SyncInput(
                             rootSecret: secret,
                             local: Household.emptyState(deviceId: settings.deviceId, now: Family.nowMs),
                             maxSeenRev: 0, deviceId: settings.deviceId, entitlement: token.raw))
                     if created.status.state == .ok {
-                        Family.createPending = false
+                        // The new household replaces any copy of another one;
+                        // devices still in that one keep their own key.
+                        if Storage.keychainInICloud { Storage.saveICloudCopy(secret) }
                         Family.update {
                             $0 = ClaimPlan.created($0, token: token, householdId: id, entExp: created.entExp)
                         }
@@ -184,6 +172,12 @@ extension AppModel {
                             next.maxSeenRev = created.maxSeenRev
                             next.syncStatus = created.status
                         }
+                        // Only once the household is stored: a kill before
+                        // this leaves it pending, and the retry finds it with
+                        // the same key. A leftover true in a household is
+                        // harmless (join and create refuse in one; leave
+                        // clears it).
+                        Family.createPending = false
                         newPairingCode = PairingCode.encode(rootSecret: secret)
                         SyncScheduler.scheduleNext()
                         await finishUnfinished()
@@ -197,13 +191,12 @@ extension AppModel {
                             "The household could not be created yet (\(created.status.error ?? "no answer")). Tap Create household to try again."
                         return
                     }
-                    // A definite 402: no household was made with this key.
-                    Storage.forgetRootSecret()
-                    Family.createPending = false
+                    // A definite 402: no household was made with this key. The
+                    // key stays pending: the claim may have bound its secret.
                     // token-used / -expired / -invalid / -required: claim
                     // once more, then retry the creation once.
                     if attempt == 0, created.refusal?.retryCreateWithNewClaim == true,
-                        let again = await Family.claim(current: false, credential: credential)
+                        let again = await Family.claim(householdId: id, current: false, credential: credential)
                     {
                         outcome = again
                         continue
@@ -216,6 +209,15 @@ extension AppModel {
                 }
             }
         }
+    }
+
+    /// The pending creation's key, or a new one saved as pending.
+    private func pendingHouseholdKey() -> Data? {
+        if Family.createPending, let pending = Storage.loadRootSecret() { return pending }
+        let fresh = SyncCrypto.generateRootSecret()
+        guard Storage.saveRootSecret(fresh) else { return nil }
+        Family.createPending = true
+        return fresh
     }
 
     private func finishUnfinished() async {
@@ -259,7 +261,11 @@ extension AppModel {
     func renewOnThisDevice() async {
         familyMessage = nil
         let lapsed = ClaimPlan.isLapsed(Family.loadState(), now: Family.nowMs)
-        if case .refused(let reason, let retryAfter)? = await Family.claim(current: lapsed, replace: true) {
+        // No key in use: no claim; runSync adopts the copy or says so.
+        if let id = Storage.loadRootSecret().flatMap(Family.householdId),
+            case .refused(let reason, let retryAfter)? = await Family.claim(
+                householdId: id, current: lapsed, replace: true)
+        {
             familyMessage = Family.text(reason, retryAfter: retryAfter)
         }
         await runSync()
@@ -272,8 +278,36 @@ extension AppModel {
         await refreshFamily()
     }
 
-    func joinFromICloudKey(asChild: Bool) async {
-        guard let secret = Storage.loadRootSecret() else { return }
-        await joinHousehold(secret: secret, asChild: asChild)
+    func joinFromICloudKey(asChild: Bool, givingUpPending: Bool = false) async {
+        guard let copy = Storage.loadICloudCopy() else { return }
+        await joinHousehold(secret: copy.key, asChild: asChild, givingUpPending: givingUpPending)
+    }
+
+    /// Read at the moment of a tap, not from the last refresh: a copy that
+    /// synced in since is not missed. False with the switch off.
+    func iCloudCopyExists() -> Bool {
+        Storage.loadICloudCopy() != nil
+    }
+
+    /// Switching off out of a household removes a kept key: the copy, or
+    /// the old synchronizable item of the single-slot layout.
+    func keptKeyExists() -> Bool {
+        iCloudCopyExists() || (Storage.keychainInICloud && Storage.oldKeyItemExists)
+    }
+
+    /// The copy in iCloud Keychain is this household's and this device is
+    /// not a child device: after leaving, the user's devices can rejoin.
+    func keepsRejoinableCopy() -> Bool {
+        guard settings.role != "child", let id = Storage.storedHouseholdId else { return false }
+        return Storage.loadICloudCopy()?.householdId == id
+    }
+
+    /// "Remove from iCloud Keychain" (asked first): the copy, with the old
+    /// synchronizable item of the single-slot layout (from the user's other
+    /// devices too); no key in use changes.
+    func removeICloudKey() async {
+        familyMessage = nil
+        Storage.deleteICloudCopy()
+        await refreshFamily()
     }
 }

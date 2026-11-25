@@ -313,6 +313,31 @@ import Testing
         let staleLapse = ClaimPlan.observe(entExp: dec4, lapsedResponse: true, succeeded: false, state: s, householdId: "h1", now: dec4 + 1)
         #expect(staleLapse.lapsed && ClaimPlan.isLapsed(staleLapse, now: dec4 + 1))
     }
+
+    /// A device that joined a test household learns it from its own claim's
+    /// test token (no "renewal due" notice); a production token says it is not.
+    @Test func aClaimedTestTokenMarksATestHousehold() {
+        var s = ClaimPlan.recordOwnClaim(
+            .token(token(per: dec4 - day, exp: dec4, test: true)), current: false, state: ClaimState(), now: dec4 - day)
+        s = ClaimPlan.observe(
+            entExp: dec4, lapsedResponse: false, succeeded: true, state: s, householdId: "h1", now: dec4 - day)
+        #expect(s.testHousehold)
+        #expect(ClaimPlan.notice(s, now: dec4 - Entitlement.hour) == .none)
+        var p = ClaimPlan.recordOwnClaim(.token(token(per: dec1, exp: dec4)), current: false, state: ClaimState(), now: dec1)
+        #expect(!p.testHousehold)
+        #expect(!ClaimPlan.record(.token(token(per: dec1, exp: dec4, test: true)), current: false, state: ClaimState(), now: dec1).testHousehold, "the shared fixture's record is unchanged")
+        p = ClaimPlan.observe(
+            entExp: dec4, lapsedResponse: false, succeeded: true, state: p, householdId: "h1", now: dec4 - day)
+        #expect(ClaimPlan.notice(p, now: dec4 - day) == .waiting(lapsed: false))
+    }
+
+    /// The texts the app composes into "could not be reached (…)": no nested brackets.
+    @Test func unavailableReasonsReadAsOneClause() {
+        #expect(ClaimClient.outcome(status: 503, body: Data()) == .unavailable("the claim service answered 503"))
+        #expect(
+            ClaimClient.outcome(status: 404, body: Data("<html>".utf8))
+                == .unavailable("the claim service is not reachable: it answered 404"))
+    }
 }
 
 @Suite struct EntitlementExitTests {
@@ -384,5 +409,32 @@ import Testing
         #expect(!ClaimPlan.mayClaim(role: .child))
         #expect(ClaimPlan.mayClaim(role: .guardian))
         #expect(ClaimPlan.mayClaim(role: nil), "no household yet: creating one")
+    }
+
+    // MARK: claim secret per household
+
+    /// The published vector. Computed outside Swift with:
+    ///   python3 -c "import hmac,hashlib,base64;b=bytes(range(32));m=b'sitr-claim-secret v1\x00'+b'00112233445566778899aabbccddeeff';print(base64.urlsafe_b64encode(hmac.new(b,m,hashlib.sha256).digest()).rstrip(b'=').decode())"
+    @Test func claimSecretDerivationVector() {
+        let base = Data((0..<32).map { UInt8($0) })
+        let secret = ClaimSecret.derive(base: base, householdId: "00112233445566778899aabbccddeeff")
+        #expect(secret.count == 32)
+        #expect(base64URLEncode(secret) == "Jvv2TL98OSBaTxHriKLdlc7BhmiBB4FbVod1de0_lz0")
+        let body = try? JSONSerialization.jsonObject(
+            with: ClaimRequest(credential: "jws", claimSecret: secret).body) as? [String: Any]
+        #expect(body?["claim_secret"] as? String == "Jvv2TL98OSBaTxHriKLdlc7BhmiBB4FbVod1de0_lz0")
+    }
+
+    /// Same base and household (two devices sharing the base): same secret;
+    /// another household or another base: another secret.
+    @Test func claimSecretIsPerHouseholdAndPerBase() {
+        let base = Data(repeating: 1, count: 32)
+        let h1 = "0123456789abcdef0123456789abcdef"
+        let h2 = "fedcba9876543210fedcba9876543210"
+        #expect(ClaimSecret.derive(base: base, householdId: h1) == ClaimSecret.derive(base: Data(base), householdId: h1))
+        #expect(ClaimSecret.derive(base: base, householdId: h1) != ClaimSecret.derive(base: base, householdId: h2))
+        #expect(
+            ClaimSecret.derive(base: base, householdId: h1)
+                != ClaimSecret.derive(base: Data(repeating: 2, count: 32), householdId: h1))
     }
 }
