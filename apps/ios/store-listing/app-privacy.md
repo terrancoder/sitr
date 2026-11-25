@@ -67,7 +67,7 @@ The facts above, held against each store's own rule:
 | Bearer credential | Only as a SHA-256 hash, to check later requests to the same record | Part of the same household record; no separate Apple data type (judgement, not confirmed) | — | Part of the same record; no separate Play category (judgement) |
 | Write counter and last-write day | Yes (day only) | Record metadata; no data type (judgement) | — | Same |
 | IP address | No: an in-memory rate limiter cleared hourly | Not collected: not retained | — | Not collected: ephemeral |
-| Sitr Family token (`X-Sitr-Entitlement`) | Only as a hash of each used token with its end date, linked to no household (version 2); carries no identity | iOS sends it when it creates or renews a household (since 25 November 2026, build not yet released); see the purchase question below | — | Android sends it with every PUT while a token is saved (the server checks it only when a request creates a household); not collected (not retained) |
+| Sitr Family token (`X-Sitr-Entitlement`) | Only as a hash of each used token with its end date, linked to no household (version 2); carries no identity | iOS sends it when it creates or renews a household (since 25 November 2026, build not yet released); see the purchase decision below | — | Android sends it with every PUT while a token is saved (the server checks it only when a request creates a household); not collected (not retained) |
 | DNS lookups (DNS filter, Android VPN) | No: they go to the network's own resolver, never to us | Not collected | — | Not collected |
 | Device with no household | Nothing is sent to our server until Subscribe or "Create household" is tapped on iOS (then the claim, in the table above) | — | — | — |
 
@@ -78,22 +78,27 @@ with the household ID in the path and the bearer credential in the
 household, and sends the Sitr Family token with every PUT while one is
 saved. Since 25 November 2026 the iOS app (not yet released) also creates
 households, after a Sitr Family purchase in the app, and sends the token
-too. Whether the purchase changes the answer is the open question below.
+too. The purchase adds Purchase History (the decision below).
 
 **The iOS answer to enter.** "Yes, we collect data from this app" (check
-on screen), then one data type:
+on screen), then two data types:
 
 | Data type | Purposes | Linked to the user's identity? | Used for tracking? |
 |---|---|---|---|
 | **Identifiers → User ID** | App Functionality | **No** | **No** |
+| **Purchases → Purchase History** | App Functionality | **No** | **No** |
 
-Nothing else, unless the owner answers the purchase question below with
-reading B. "Linked" is No: no account, name or email exists, the ID is
+Nothing else. Purchase History is explained in the decision below.
+For the User ID, "Linked" is No: no account, name or email exists, the ID is
 random-looking and derived from a secret we never receive, and we do not
 tie it to other data (`docs/privacy-policy.md:146-148`,
 `docs/data-flow.md:25-27`). Tracking is No (`PrivacyInfo.xcprivacy:8-11`).
 
-### Open question for the owner: the in-app purchase
+### Decided: the in-app purchase
+
+**Decided by the owner on 25 November 2026: declare Purchases → Purchase
+History**, App Functionality, not linked to the user's identity, not used
+for tracking.
 
 Since 25 November 2026 the app sells Sitr Family in the app (not yet
 released). For each subscription that renews, the claim service stores a
@@ -101,29 +106,16 @@ keyed hash of the subscription's ID (the marker), a keyed hash of the
 device's claim secret (the binder) and the last month it claimed for;
 for a refunded or revoked purchase, a keyed hash of the transaction ID and
 its expiry (`docs/data-flow.md` §Planned, `docs/threat-model.md` T15).
-It stores no name, email, product or price. Apple's definition of the
-"Purchases → Purchase History" data type is not quoted in this file, so
-this sheet does not decide. The two readings:
+It stores no name, email, product or price.
 
-- **Reading A: not collected.** Under Apple's "collect" definition quoted
-  above ("storing it in a readable form"), a keyed hash from which the ID
-  cannot be read back is not stored in a readable form, the same reasoning
-  that keeps the encrypted blob out of the label. Declare: no change; the
-  answer stays User ID only.
-- **Reading B: collected.** The marker and the month still record that a
-  given subscription exists and renewed, and anyone holding the key who
-  knows a subscription's ID can test for it (T15). Declare: add
-  **Purchases → Purchase History**, App Functionality, not linked to the
-  user's identity, not used for tracking, and add the matching entry
-  (`NSPrivacyCollectedDataTypePurchaseHistory`; check the constant against
-  Apple's reference) to the manifest below. Whether the binder (a keyed
-  hash of a random per-device secret) is also an identifier to declare is
-  part of the same question.
-
-`docs/entitlement-v2-privacy-text-draft.md` expected the label "will
-probably gain Purchases". Owner: choose A or B before the subscription
-build is submitted, and make the Play Data safety form and the Mac App
-Store label agree.
+The reason: the marker and the month still record that a given
+subscription exists and renewed, and anyone holding the key who knows a
+subscription's ID can test for it (T15). So it is declared, even though a
+keyed hash is not readable in the ordinary sense. Whether the binder (a
+keyed hash of a random per-device secret) is also an identifier to
+declare is not part of this decision and stays open. The Play Data safety
+form and the Mac App Store label must be made to agree before the
+subscription build is submitted.
 
 ### Manifest to match
 
@@ -131,7 +123,9 @@ For the code worker to copy into `apps/ios/Sitr/PrivacyInfo.xcprivacy`,
 replacing the empty `<array/>` after `NSPrivacyCollectedDataTypes`, and to
 correct the file's comment, which says nothing is collected. Constants
 checked against Apple's `NSPrivacyCollectedDataType` and
-`NSPrivacyCollectedDataTypePurposes` reference pages (19 November 2026).
+`NSPrivacyCollectedDataTypePurposes` reference pages (19 November 2026;
+`NSPrivacyCollectedDataTypePurchaseHistory` checked on 25 November 2026).
+The file has matched this since 25 November 2026.
 
 ```xml
 <key>NSPrivacyCollectedDataTypes</key>
@@ -139,6 +133,18 @@ checked against Apple's `NSPrivacyCollectedDataType` and
 	<dict>
 		<key>NSPrivacyCollectedDataType</key>
 		<string>NSPrivacyCollectedDataTypeUserID</string>
+		<key>NSPrivacyCollectedDataTypeLinked</key>
+		<false/>
+		<key>NSPrivacyCollectedDataTypeTracking</key>
+		<false/>
+		<key>NSPrivacyCollectedDataTypePurposes</key>
+		<array>
+			<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+		</array>
+	</dict>
+	<dict>
+		<key>NSPrivacyCollectedDataType</key>
+		<string>NSPrivacyCollectedDataTypePurchaseHistory</string>
 		<key>NSPrivacyCollectedDataTypeLinked</key>
 		<false/>
 		<key>NSPrivacyCollectedDataTypeTracking</key>
@@ -169,13 +175,18 @@ network code. Only the app sends the sync requests
 2. **Play Data safety.** Done in the repo text on 19 November 2026:
    `apps/android/store-listing/listing.md` now gives the household ID as
    the reason for Device or other IDs. **Owner:** nothing to change in
-   the Play Console; the answers stay as they are.
+   the Play Console for the household ID. Not yet checked against the
+   Purchase History decision of 25 November 2026: decide whether Play's
+   form needs a matching answer before the subscription build ships.
 3. **Privacy policy.** `docs/privacy-policy.md` says the store answers
    "mirror this policy exactly". With these answers it is true in
    substance (the policy describes the one encrypted blob; the household
    ID it is kept under is in `docs/sync-protocol.md`). The policy does
    not name the household ID as an identifier in one sentence. Not
-   changed; the owner has not asked for it.
+   changed; the owner has not asked for it. The policy does not yet
+   describe the claim service's purchase record, which the label now
+   declares (Purchase History, 25 November 2026); it needs that before
+   the subscription build ships.
 
 ### Not collected
 
@@ -192,8 +203,8 @@ network code. Only the app sends the sync requests
   (`docs/data-flow.md:28-30`).
 - **Location, Contacts, Photos or Videos, Financial, Health,
   Sensitive Info, Usage Data, Other Data.**
-- **Purchases:** open (the question above). Payment details never reach
-  Sitr: Apple handles the payment.
+- **Payment details.** They never reach Sitr: Apple handles the payment.
+  (Purchases → Purchase History is declared: the decision above.)
 
 **Privacy Policy URL:** https://sitrshield.com/privacy
 (`apps/android/store-listing/listing.md:102`).

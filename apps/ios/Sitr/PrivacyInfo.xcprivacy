@@ -7,7 +7,11 @@
 	     while in a household, the household ID (derived on the device from
 	     the pairing code) is kept readable by the sync server as the key
 	     of the household's record: User ID, not linked, not tracking, App
-	     Functionality. The Family-sync blob itself is end-to-end encrypted
+	     Functionality. After an in-app Sitr Family purchase, the claim
+	     service keeps, per subscription, a keyed hash of its ID and the
+	     last period claimed: Purchase History, not linked, not tracking,
+	     App Functionality (owner's decision, 25 November 2026). The
+	     Family-sync blob itself is end-to-end encrypted
 	     and stored only as ciphertext, so it is not "collected" in Apple's
 	     sense. -->
 	<key>NSPrivacyTracking</key>
@@ -19,6 +23,18 @@
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypeUserID</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypePurchaseHistory</string>
 			<key>NSPrivacyCollectedDataTypeLinked</key>
 			<false/>
 			<key>NSPrivacyCollectedDataTypeTracking</key>
