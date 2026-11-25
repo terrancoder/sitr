@@ -744,8 +744,11 @@ unlock iCloud Keychain gets the copy, and with it the household, as a
 holder of the pairing code does (T7). The base of the claim secret is
 split the same way: each device derives only from its own device-only
 base in use, and the iCloud copy of the base exists while the switch is
-on. Turning the switch off on one device removes only the copies; every
-device keeps its base in use and can still renew. A device added after
+on. Turning the switch off on one device removes only the copies (and
+the old single-slot items, which the upgrade leaves for devices still on
+an earlier build: such a device then loses its key and base, must rejoin
+with the pairing code, and cannot renew until it is the bound device);
+every device on this build keeps its base in use and can still renew. A device added after
 that cannot renew until it is the bound device, or until the switch is
 on again on some device and it adopts the copy that device writes.
 

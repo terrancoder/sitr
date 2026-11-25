@@ -1352,7 +1352,10 @@ claim, then the household is created, then the pairing code is shown.
 That key is kept on the device until the household exists: across a
 refused claim, a lost answer, an abandoned attempt and a relaunch, so
 that every retry derives the same claim secret. It is dropped only when
-the household exists or when the user gives up in a way the app offers.
+the household exists or when the user gives it up, and the only way the
+app offers is joining another household (by pairing code or from the
+iCloud copy) while the creation is pending, after the question "Give up
+the unfinished household?" is answered "Join anyway".
 Once a claim may have bound that claim secret, or used the rebind, a
 new key would derive another one; so in production, after giving up,
 the next attempt can get `bound-to-other-device`, and, if the rebind was
@@ -1397,13 +1400,18 @@ household key in two Keychain items:
   shared by all the user's Apple devices; the switch "Keep the household
   key in iCloud Keychain" (on by default) is set on each device.
 
-Only a device with the switch on writes the copy: when it creates or
-joins a household, and when the switch is turned on while it is in a
-household. Each write replaces the earlier copy, of whichever household.
-The copy is deleted only when the user turns the switch off, on any
-device, or taps "Remove from iCloud Keychain"; that deletes it for all
-the user's devices. No device deletes or rewrites it on its own, at
-launch or at any other time. Leaving deletes the key in use, always, and
+Only a device with the switch on and not in the child role writes the
+copy: when it creates or joins a household, and when the switch is
+turned on while it is in a household. Each write replaces the earlier
+copy, of whichever household. The copy is deleted only when the user
+turns the switch off, on any device, or taps "Remove from iCloud
+Keychain"; that deletes it for all the user's devices. "Remove from
+iCloud Keychain" asks first, and so does turning the switch off on a
+device in no household while a copy exists: "Remove the kept key?",
+"Your Apple devices will need the pairing code to rejoin that
+household." No device deletes or rewrites it on its own, at launch or at
+any other time (the one-time upgrade below writes a copy only where none
+exists). Leaving deletes the key in use, always, and
 keeps the copy, so the user's Apple devices can rejoin. Creating a
 household while a copy of another household exists is allowed, after one
 confirmation; with the switch on, the new household's key then replaces
@@ -1459,12 +1467,20 @@ a flow from the device to Apple, not to Sitr.
 
 Earlier builds kept the household key in one item, and the base in
 one item, each the synchronizable item itself while the switch was on.
-On the first launch of a build with the split, a device in a household
-keeps that key as its device-only key in use, written before any
-synchronizable item is removed, and, if the old item was synchronizable
-and the switch is on, writes the iCloud copy with the household id. The
-existing base likewise becomes the device-only base in use first; if it
-was synchronizable and the switch is on, it is also the copy.
+On the first launch of a build with the split (or at the next foreground
+or sync, if the Keychain cannot be read yet), a device in a household
+keeps that key as its device-only key in use and, if the old item was
+synchronizable and the switch is on, writes the iCloud copy with the
+household id, only if no copy exists yet (a newer one may be another
+device's new household) and only if it is not in the child role. A
+device in no household, or with a creation still pending, writes no
+copy. The existing base likewise becomes the device-only base in use;
+if it was synchronizable, the switch is on and no copy of the base
+exists, it is also the copy. The old synchronizable items are not
+removed at the upgrade, because a device still on an earlier build
+reads them as its key and base. They are removed with the copies when
+the user turns the switch off, and the old key item when the user taps
+"Remove from iCloud Keychain".
 
 ### How this is tested before Apple's setup exists
 
