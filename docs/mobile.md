@@ -21,8 +21,8 @@ The apps are new clients of the existing system, not a new system.
   Android are additional clients of the same single endpoint; nothing on
   the wire changes. (Planned: a second host for claims; see below.)
 - Gate semantics: the layer ladder (the adult list first, which no allow
-  entry opens; then managed > household > device user > the other static
-  lists)
+  entry opens — on iOS also the gambling and dating lists; then managed >
+  household > device user > the other static lists)
   and the guardian PIN as **friction, not security** — except on an
   Android phone under the child lock, where it is the boundary
   ([threat-model.md](threat-model.md) T7, [child-lock.md](child-lock.md)). On Android, managed
@@ -42,10 +42,11 @@ The apps are new clients of the existing system, not a new system.
 content blocker plus optional Screen Time and an optional DNS-only packet
 tunnel; Android has a local DNS-only `VpnService`. Summaries below.
 
-Households work over the unchanged protocol. iOS is **join-only**: it has
-no entitlement token UI at all — the server checks entitlement tokens only
-on household *creation*, and joining needs none (this also keeps the app
-entirely clear of App Store rule 3.1.1). Android has a neutral "paste your
+Households work over the unchanged protocol. The server checks
+entitlement tokens only on household *creation*, and joining needs none.
+iOS joins with a pairing code and, on the development branch, also sells
+Sitr Family in the app and creates households (below; not yet released).
+Android has a neutral "paste your
 Sitr Family token" field for household creation — no purchase links, no
 steering. QR codes (displayed on both platforms; scanned on iOS via
 `DataScannerViewController`, Android scanning deferred) are a presentation
@@ -58,7 +59,16 @@ claims a token from `claim.sitrshield.com` before creating the household
 and renews it in its periodic sync, with no new permission. A guardian's
 Family screen shows the Family plan's state, and leaving deletes the code
 from the phone. The iOS app sells the subscription through Apple in the
-app and is no longer join-only. Rules: [sync-protocol.md](sync-protocol.md)
+app and is no longer join-only: an auto-renewing subscription, monthly
+or yearly, with Restore Purchases and links to the privacy policy and the
+terms of use on the purchase card. The purchase, claim, household
+creation, pairing code, join, renewal, restore and lapse pass automated
+tests on the simulator against local test servers; they have not been
+tried against Apple's sandbox or the live servers. State on 25 November 2026: the claim service was deployed that day (a Railway service; its hostname, claim.sitrshield.com, waits for its DNS records; it accepts Apple sandbox receipts; Polar is not yet configured on it). The live sync server still runs the older code, which accepts only version 1 tokens, so an in-app purchase cannot yet create a household in production.
+Known open point: a subscriber who leaves their household cannot create a
+new household with the same subscription in the same month (the sync
+server refuses the already-used token; [threat-model.md](threat-model.md)
+T15). Rules: [sync-protocol.md](sync-protocol.md)
 §Entitlement version 2 (planned).
 
 Both apps are MPL-2.0 source (the blocklist data is CC BY-SA 4.0). The
@@ -137,10 +147,30 @@ system resolver.
   device. Until it has been opened once, the content blocker serves the
   bundled fallback `blockerList.default.json`: the hand-curated tier only
   (about 500 rules), without the imported names.
+- The adult, gambling and dating lists are always on: the app has no
+  switches for them, and the category switches still carried in the
+  household blob (the extension keeps its switches) are ignored on iOS.
+  Their rules come last, after every allow rule, so no allow entry,
+  device or household, opens a site on them; the DNS filter checks them
+  before every allow entry too. The add screens refuse such an allow
+  entry ("This site is on the adult, gambling or dating list and cannot
+  be allowed. If it is listed by mistake, report it."); allow entries
+  stored before this rule stay stored and have no effect on these lists.
+  Joining a household as a child device clears that device's own allow
+  list.
+- Strict Search (off by default, device-local, never in the household
+  blob; Filters tab, "Search results") blocks the hosts in
+  `strict-search-hosts.json`: the result-image servers of search engines
+  that offer no SafeSearch (Brave Search, Startpage, Mojeek, Yandex;
+  Mojeek serves its pages from the same host, so it is blocked
+  completely). It applies in Safari and, while the DNS filter is on, in
+  other apps. An allow entry opens past it. Turning it off is a loosening
+  change, gated like turning a list off. Not yet tested on a device.
 - Optional Screen Time integration (FamilyControls / ManagedSettings):
   Apple's algorithmic adult filter applied system-wide in WebKit
   browsers, plus the first 40 sites of the user's own block lists and
-  their allow exceptions, except sites on Sitr's adult list. ManagedSettings accepts only a small domain
+  their allow exceptions, except sites on Sitr's adult, gambling or
+  dating lists. ManagedSettings accepts only a small domain
   set, so Sitr's gambling and dating lists are **not** carried there:
   outside Safari those categories get Apple's filter only. In
   `.individual` mode the user can revoke authorization at any time —
@@ -159,16 +189,16 @@ system resolver.
   queries for them get an empty answer), and forwards every other lookup
   in plain UDP (TCP for a truncated answer) to the network's own
   resolvers, read with libresolv's `res_ninit`. No remote server. It
-  applies the same settings as the Safari blocker — the adult list, the
-  gambling and dating lists unless switched off, the per-site
+  applies the same settings as the Safari blocker — the adult, gambling
+  and dating lists (always), Strict Search when switched on, the per-site
   image-and-video switches, the opt-in violence list when switched on —
   plus an iOS opt-in encrypted-DNS list (off by default, device-local,
   effective only while the DNS filter is on) and the user's and
   household's own lists, from the same checksum-verified
-  `apps/shared/blocklists/android/` files. iOS has no Strict Search
-  setting. Settings changes, including household changes arriving by
+  `apps/shared/blocklists/android/` files. Settings changes, including household changes arriving by
   sync, reach the running filter at once. The user turns it on from the
-  DNS filter row on Home, after Sitr's disclosure; the first time, iOS
+  DNS filter card on Home ("How this device is filtered"), after Sitr's
+  disclosure; the first time, iOS
   asks permission to add a VPN configuration, lists the filter under VPN
   in Settings, and shows a VPN badge in Control Center while the filter
   runs. On demand, iOS starts the filter again after a

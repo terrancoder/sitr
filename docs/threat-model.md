@@ -57,7 +57,7 @@ public blocklist sources, written inclusion policy, named maintainers,
 public appeals process, and an on-device per-site allow that opens a site
 any category blocks, except the adult list: no allow entry opens an
 adult-listed site, and a wrong adult listing is fixed through the appeals
-process.
+process. On iOS the same holds for the gambling and dating lists.
 
 The imported tier brings risks of its own, stated plainly:
 
@@ -72,7 +72,8 @@ The imported tier brings risks of its own, stated plainly:
   judgement and mistakes, and cannot fix them upstream.
 
 What exists against them: the per-site allow, which wins at once on the
-device for every list except adult; the [appeals process](../blocklist/policy/appeals-process.md), which
+device for every list except adult (on iOS, except adult, gambling and
+dating); the [appeals process](../blocklist/policy/appeals-process.md), which
 removes a wrong imported name by adding it to `import-exclusions.txt` so a
 later import cannot bring it back; a public name rule that narrows UT1's
 gambling list to names that look like gambling; and every source, licence
@@ -160,7 +161,11 @@ edits on a device that has joined but not yet synced (so a joiner cannot
 out-revise a household it has never seen) and ask for the PIN afterwards,
 but a modified client that holds the code can still replace the household
 state, PIN included. A guardian must keep the pairing code as secret as
-the PIN. A child device can leave its household only with the
+the PIN. On iOS the revealed code is hidden while the app is not in the
+foreground, so it is not in the app-switcher snapshot; iOS gives an app
+no way to block screenshots, so a screenshot can still capture it. On
+iOS, joining as a child device clears that device's own allow list, and
+leaving a household asks for confirmation first. A child device can leave its household only with the
 household's guardian PIN (a PIN the device held before joining does not
 count); leaving removes it from the household's device list. The one
 exception is a device that never received a household: while its stored
@@ -278,8 +283,9 @@ one would be exactly the over-broad entry that policy exists to prevent.
 The honest position is that Sitr filters domains, and enforces
 SafeSearch only where a vendor makes it possible.
 
-**Strict Search** (optional, off by default) narrows the gap without
-crossing that line. Search engines serve result thumbnails from their
+**Strict Search** (optional, off by default; on iOS since 25 November
+2026, in Safari and, while the DNS filter is on, in other apps, not yet
+tested on a device) narrows the gap without crossing that line. Search engines serve result thumbnails from their
 own hostnames, so blocking those hosts suppresses explicit imagery while
 text search keeps working — surgical, and it degrades an engine rather
 than breaking it. Those hosts ship as a separate artifact behind a user
@@ -288,7 +294,9 @@ for what it is: image results on the affected engines will look broken,
 and text listings are untouched.
 
 It covers only engines with no vendor safe mode. Google, Bing and
-DuckDuckGo already have SafeSearch forced, so blocking their thumbnail
+DuckDuckGo already have SafeSearch forced (on iOS only while the DNS
+filter is on; without it their image results are not filtered, and the
+app says so), so blocking their thumbnail
 hosts filtered nothing extra and merely broke the image search people
 use most — tried, and reverted on that evidence.
 
@@ -420,11 +428,11 @@ names are neither stored nor logged; the flow is listed in
 [data-flow.md](data-flow.md). It covers every app that uses the system
 resolver, not only Safari and WebKit browsers, and with it on SafeSearch
 is enforced by DNS for Google, Bing, DuckDuckGo and YouTube (T11). It
-applies the adult list, the gambling and dating lists unless switched
-off (the household's choice wins when joined), the per-site
-image-and-video switches (T12), the opt-in violence list and the opt-in
-encrypted-DNS list when each is switched on, and the user's and
-household's own lists; iOS has no Strict Search setting. Turning it off
+applies the adult, gambling and dating lists (always, checked before
+every allow entry, so no allow entry opens them), Strict Search (T11),
+the per-site image-and-video switches (T12), the opt-in violence list
+and the opt-in encrypted-DNS list when each is switched on, and the
+user's and household's own lists. Turning it off
 inside Sitr is a loosening change, and so is turning the encrypted-DNS
 list off: the gate (refused outright on a child device), then wait
 before loosening, then the PIN (T7). When the filter is not running,
@@ -517,8 +525,8 @@ Its limits (the figures were measured on an iPhone 13 Pro Max with iOS
 - **Before the first unlock after a restart** the app's settings cannot
   be read. Until then the filter applies only the built-in adult,
   gambling and dating lists (re-reading every 10 seconds); the user's
-  and household's lists, the opt-in lists and the image-and-video
-  switches apply once the device has been unlocked.
+  and household's lists, the opt-in lists, Strict Search and the
+  image-and-video switches apply once the device has been unlocked.
 - **Apple documents this use as unsupported.** Technote TN3120 says
   packet tunnels are meant to carry traffic to a remote server, and that
   intercepting system DNS "can result in endless edge cases". App Review
@@ -581,15 +589,19 @@ not be produced by switching Wi-Fi, which takes about 15 seconds to
 rejoin); Wi-Fi with a sign-in page (captive portal); a second VPN app (the filter is expected not to come back
 by itself after it disconnects); whether the encrypted-DNS list on iOS
 turns providers into visible failures; iCloud Private Relay; an
-encrypted-DNS profile or app. We make no claim for these cases until
-they are tested.
+encrypted-DNS profile or app. Added 25 November 2026: Strict Search on
+a device, in Safari and through the DNS filter; and the rule that no
+allow entry opens the adult, gambling or dating list, in real Safari and
+in the DNS filter on a phone (it passes unit tests and simulator tests
+only). We make no claim for these cases until they are tested.
 
 ### T15: The Family entitlement and the claim service (planned, not yet in effect)
 Written 20 November 2026 for entitlement version 2
 ([sync-protocol.md](sync-protocol.md) §Entitlement version 2 (planned)).
 It is built on the development branch and is in no released client;
-the live sync server runs version 1, and the claim service is not
-deployed.
+the live sync server runs version 1. State on 25 November 2026: the claim service was deployed that day (a Railway service; its hostname, claim.sitrshield.com, waits for its DNS records; it accepts Apple sandbox receipts; Polar is not yet configured on it). The live sync server still runs the older code, which accepts only version 1 tokens, so an in-app purchase cannot yet create a household in production. The iOS in-app
+purchase has been tested only on the simulator against local test
+servers, not against Apple's sandbox or the live servers.
 Version 2 adds a claim service that sees proof of
 payment (a Polar subscription ID, or Apple's signed transaction) and issues a
 single-use token per UTC calendar month; the sync server records each
@@ -689,6 +701,10 @@ The bounds:
   try, but only the bound claim secret renews (devices that share it
   through iCloud Keychain compute the same token, usable once), so sharing
   gives no more households than the bounds above.
+- **Leaving and creating again (open).** A subscriber who leaves their
+  household cannot create a new household with the same subscription in
+  the same month: this month's token was used to create the first one,
+  and the sync server refuses a used token. Not solved yet.
 - **Sandbox.** A Sandbox purchase (App Review, TestFlight, where
   purchases are free) gets a token marked as a test for the current UTC
   day, valid at most 25 hours, on any device: Sandbox has no binding,

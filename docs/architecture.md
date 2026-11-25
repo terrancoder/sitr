@@ -124,7 +124,8 @@ cross-platform semantics, not a Chrome detail: managed > household >
 device user > static; within a layer an explicit allow wins; a higher
 layer's block beats a lower layer's allow; the adult list and SafeSearch
 sit above every layer, and no allow entry opens them
-(`apps/shared/fixtures/decision.json`). Every engine must reproduce it
+(`apps/shared/fixtures/decision.json`); on iOS the gambling and dating
+lists sit there too. Every engine must reproduce it
 — Chrome as DNR dynamic-rule priorities, Safari as rule ordering, Android
 and the iOS DNS filter as an in-memory decision function evaluated per
 DNS query. Conformance
@@ -149,6 +150,8 @@ build unless all lists (opt-in ones included) plus a 5,000-rule reserve for
 user and household rules fit in 145,000, and the app checks the same cap.
 The app assembles the active list on the device; before its first launch
 the blocker serves a bundled fallback holding only the hand-curated tier.
+The adult, gambling and dating rules come last, after every allow rule,
+so no allow entry opens them; iOS has no switches for these lists.
 
 **DNS filter (Android).** A local `VpnService` where the tun routes only
 the synthetic resolver addresses, so exclusively DNS packets can enter it

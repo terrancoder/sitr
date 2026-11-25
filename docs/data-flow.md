@@ -193,7 +193,11 @@ update only through store releases.
 
 > **NOT YET IN EFFECT** (written 20 November 2026). It is built on the
 > development branch and is in no released client; the live sync server
-> runs version 1, and the claim service is not deployed. Everything above
+> runs version 1, which accepts only version 1 tokens. The claim service
+> was deployed on 25 November 2026 (its hostname, claim.sitrshield.com,
+> waits for its DNS records; it accepts Apple sandbox receipts; Polar is
+> not yet configured on it), so an in-app purchase cannot yet create a
+> household in production. Everything above
 > describes what is live. Full rules:
 > [sync-protocol.md](sync-protocol.md) §Entitlement version 2 (planned).
 
@@ -293,7 +297,7 @@ Planned local items, with the same retention rules as the table below:
 | Protection status | `storage.local` | `active` / `inactive` + missing ruleset ids | overwritten on every check |
 | Category preferences | `storage.local` | which optional categories are disabled | until changed by the user |
 | Media filtering mode | `storage.local` | `off` / `greylist` / `allowlist` — the T12 image+media layer | until changed by the user |
-| Opt-in lists | `storage.local` (`enabledOptionalLists`) | which off-by-default lists the user turned on (`sitr_violence`; the Android app and the iOS DNS filter also have the encrypted-DNS hosts list). Device-local: never in the household blob | until changed by the user |
+| Opt-in lists | `storage.local` (`enabledOptionalLists`) | which off-by-default lists the user turned on (`sitr_violence`; the Android app and the iOS DNS filter also have the encrypted-DNS hosts list). The iOS app also stores its Strict Search switch (`strictSearch`). Device-local: never in the household blob | until changed by the user |
 | Wait before loosening | `storage.local` (`loosenDelayMinutes`, `loosenDelayRequest`) | the chosen wait (0, 5, 30, 60, 360 or 1440 minutes) and the time of a pending request — in the apps, a reading of two clocks. Device-local: never in the household blob. All three platforms | until changed or the request ends |
 | Per-site allow/deny | DNR dynamic rules | domains the user chose | until removed by the user |
 | Image allowlist | DNR dynamic rules | sites whose images stay visible in allowlist-only mode | until removed by the user |

@@ -130,14 +130,16 @@ much as the blocking:
 | Scenario | How to trigger | Expected |
 |---|---|---|
 | Blocker disabled | Turn Sitr Blocker off in Settings | App shows red with the enable steps |
-| Rules stale | Change a category, then background/foreground the app | Green again once Safari reloads; red "needs reload" if it did not |
+| Rules stale | Change a switch on the Filters tab, then background/foreground the app | Green again once Safari reloads; red "needs reload" if it did not |
 | Non-Safari browser | Open the same site in Chrome for iOS | Still blocked **only** if Screen Time or the DNS filter is on; otherwise not — this is the documented limit, not a defect |
 | Screen Time revoked | Turn Sitr off in Settings → Screen Time | App shows red for that row |
 | Child mode | Enable Screen Time in child mode on a Family Sharing child device | Revoking requires the parent |
 | SafeSearch | Search on Google | Enforced only while the DNS filter is on; **not enforced** without it. The app says so; confirm it does not claim otherwise |
 | DNS filter and a network change | With the DNS filter on, switch Wi-Fi off and on | Filtering comes back each time; a lookup in the window around the change (about half a second; up to a few seconds if the network is slow to announce its DNS server; up to about two seconds each time the filter reads the network's DNS server again on the same network) can go unfiltered ([threat-model.md](threat-model.md) T14) |
-| DNS filter and a settings change | With the DNS filter on, switch a category or list | The DNS filter applies it within a few seconds; Home shows "Updating Safari rules…" until Safari has loaded the new rules (tens of seconds with the full list) |
+| DNS filter and a settings change | With the DNS filter on, turn a switch on the Filters tab on or off | The DNS filter applies it within a few seconds; Home shows "Updating Safari rules…" until Safari has loaded the new rules (tens of seconds with the full list) |
 | DNS filter switched off in iOS Settings | Flip the VPN status switch off | Home turns red with the reason; Connect On Demand may restart the filter by itself within a minute. To keep it off, Connect On Demand must be switched off too ([threat-model.md](threat-model.md) T14) |
+| Always-on lists | Add a gambling site to "Always allow these sites" (Lists tab) | Refused with "This site is on the adult, gambling or dating list and cannot be allowed. If it is listed by mistake, report it." An allow entry for such a site stored by an earlier build, or in the household's allow list, does not open it in Safari or, with the DNS filter on, in another browser. Not yet tested on a device |
+| Strict Search | Filters tab → "Search results" → Strict Search on; search images on Brave Search | Image results look broken in Safari and, with the DNS filter on, in another browser; text results still load; Mojeek does not load at all. Not yet tested on a device |
 
 ### Reading the results honestly
 
@@ -153,7 +155,9 @@ Two observations that look like failures and are not:
 And one that is a real limit: on search engines with no vendor-published
 safe-mode endpoint — **Brave Search** among them — SafeSearch cannot be
 enforced at all, so explicit results and image thumbnails are unfiltered
-there even while the destination domains stay blocked.
+there even while the destination domains stay blocked. Strict Search,
+when switched on, blocks those engines' result-image servers (not yet
+tested on a device); text results stay unfiltered.
 
 ## Safari Web Extension (macOS)
 
