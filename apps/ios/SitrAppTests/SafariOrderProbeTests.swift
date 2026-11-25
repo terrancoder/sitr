@@ -13,11 +13,11 @@
 /// `*.localtest.me` resolves to 127.0.0.1, so serve a page on port 8080 on
 /// the Mac and open http://<name>.localtest.me:8080/ in Safari: the adult
 /// name must fail to load (blocked), the gambling and control names must
-/// load. AFTERWARDS, restore the real list by hand: opening the app does
-/// NOT do it. The app compares the checksum stored in its settings, not the
-/// file, so Safari keeps the probe's rules and Home still says "Protection
-/// active". Change any setting in the app (for example turn a media switch
-/// on, then off): that rebuilds the list and writes the real one back.
+/// load. AFTERWARDS, open the Sitr app: it hashes the rules file on every
+/// launch and foreground, finds the probe's list instead of the one it
+/// wrote, shows "Updating Safari rules…" and writes the real list back
+/// (BlockerController.verifyHeldRules). Wait for "Safari filtering
+/// enforced" before relying on the simulator again.
 import SafariServices
 import SitrCore
 import XCTest

@@ -27,6 +27,7 @@ struct SitrApp: App {
                 .onChange(of: scenePhase) { phase in
                     guard phase == .active else { return }
                     DnsFilterController.resetStartingClock()
+                    model.checkSafariRules()
                     Task {
                         await model.reloadFromStore()
                         await model.refreshStatus()

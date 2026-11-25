@@ -46,6 +46,7 @@ final class AppModel: ObservableObject {
         settings = SettingsStore.load()
         screenTimeStatus = ScreenTimeController.status()
         listenForTransactions()
+        checkSafariRules()
     }
 
     // MARK: - Gate
@@ -239,8 +240,25 @@ final class AppModel: ObservableObject {
         settings = SettingsStore.load()
     }
 
+    private var rulesCheck: Task<Void, Never>?
+
+    /// At launch and on each foreground (SitrApp): hash the rules file Safari
+    /// really loads, off the main actor, and drop the stored checksum if the
+    /// file no longer matches it (BlockerController.verifyHeldRules). One at
+    /// a time; every status refresh waits for it, so Home is never green on
+    /// a claim this foreground has not checked.
+    func checkSafariRules() {
+        guard rulesCheck == nil else { return }
+        rulesCheck = Task {
+            let ok = await Task.detached(priority: .userInitiated) { await BlockerController.verifyHeldRules() }.value
+            if !ok { settings.appliedRulesChecksum = SettingsStore.appliedChecksum }
+            rulesCheck = nil
+        }
+    }
+
     func refreshStatus() async {
         await pending?.value
+        await rulesCheck?.value
         blockerStatus = await StatusModel.blockerStatus(settings: settings)
         screenTimeStatus = ScreenTimeController.status()
         await refreshDnsFilter()

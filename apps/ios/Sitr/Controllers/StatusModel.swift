@@ -71,8 +71,14 @@ enum StatusModel {
 
     /// Query Safari for the blocker's enablement + compare the persisted
     /// applied checksum against what current settings should produce.
+    /// The stored checksum is trusted only after this foreground's check of
+    /// the real rules file (BlockerController.verifyHeldRules).
     static func blockerStatus(settings: AppSettings) async -> BlockerStatus {
-        guard let enabled = await isBlockerEnabled() else {
+        blockerStatus(enabled: await isBlockerEnabled(), settings: settings)
+    }
+
+    static func blockerStatus(enabled: Bool?, settings: AppSettings) -> BlockerStatus {
+        guard let enabled else {
             return .unknown("Safari did not report the blocker's state")
         }
         guard enabled else { return .disabled }

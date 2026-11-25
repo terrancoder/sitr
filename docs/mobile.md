@@ -30,7 +30,12 @@ The apps are new clients of the existing system, not a new system.
   strongest gate.
 - Fail-visible discipline: anything less than proof of protection renders
   red. On Android that is a persistent notification (the badge's
-  equivalent); on iOS, the status screen.
+  equivalent); on iOS, the status screen. On iOS, "Safari filtering
+  enforced" also needs the rules file Safari loads to be the one the app
+  wrote: at launch and on each return to the foreground the app hashes
+  that file and compares it with the checksum it stored at the last
+  successful reload. A missing or different file shows "Updating Safari
+  rules…" while the app writes the real list back and reloads Safari.
 - The working-agreement constraints: zero third-party runtime
   dependencies (Apple system frameworks / AndroidX only), no analytics,
   no crash reporting, one HTTP call site per client codebase (the sync

@@ -208,6 +208,43 @@ enum BlockerController {
         return result.map { ($0, held) }
     }
 
+    /// Once per foreground (AppModel.checkSafariRules): does the rules file
+    /// Safari loads still hold what the stored checksum claims? That
+    /// checksum is the SHA-256 of the exact bytes `apply` wrote, so the file
+    /// is hashed and compared with it. Missing or different (replaced by a
+    /// test probe, a restore, anything): the claim is cleared, status turns
+    /// stale and AppModel.refreshStatus rewrites the real list and reloads
+    /// Safari. Inside the gate, so an apply's write is never caught halfway.
+    /// False: the claim was cleared.
+    static func verifyHeldRules() async -> Bool {
+        _ = await applyGate.enter()
+        #if DEBUG
+        let started = Date()
+        #endif
+        let file = Storage.groupContainer?.appendingPathComponent("blockerList.json")
+        let ok = heldRulesMatch(file: file, held: SettingsStore.appliedChecksum)
+        if !ok { SettingsStore.appliedChecksum = nil }
+        await applyGate.leave()
+        #if DEBUG
+        let ms = Int(Date().timeIntervalSince(started) * 1000)
+        UserDefaults.standard.set(ms, forKey: "SitrDebugLastRulesCheckMs")
+        #endif
+        return ok
+    }
+
+    /// True when nothing is claimed (nil: status is already not green) or
+    /// the file's bytes hash to `held`. Streams the file in 1 MB chunks.
+    static func heldRulesMatch(file: URL?, held: String?) -> Bool {
+        guard let held else { return true }
+        guard let file, let handle = try? FileHandle(forReadingFrom: file) else { return false }
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while let chunk = try? handle.read(upToCount: 1 << 20), !chunk.isEmpty {
+            hasher.update(data: chunk)
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined() == held
+    }
+
     /// The rule inputs of a settings value: the household's lists and
     /// category choices win over the device's when joined.
     private static func applyInputs(_ s: AppSettings, unlessHeld held: String?) async -> Result<ApplyOutcome, ApplyError>? {
