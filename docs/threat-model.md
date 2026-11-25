@@ -601,7 +601,12 @@ Written 20 November 2026 for entitlement version 2
 It is built on the development branch and is in no released client;
 the live sync server runs version 1. State on 25 November 2026: the claim service was deployed that day (a Railway service; its hostname, claim.sitrshield.com, waits for its DNS records; it accepts Apple sandbox receipts; Polar is not yet configured on it). The live sync server still runs the older code, which accepts only version 1 tokens, so an in-app purchase cannot yet create a household in production. The iOS in-app
 purchase has been tested only on the simulator against local test
-servers, not against Apple's sandbox or the live servers.
+servers, not against Apple's sandbox or the live servers. Not yet tested
+on a device: real iCloud Keychain behaviour between two Apple devices on
+one account (the iCloud copies of the household key and of the claim
+secret's base), and the production rebind through the app's own
+screens (the local test server treats Xcode receipts as Sandbox, which
+has no binding).
 Version 2 adds a claim service that sees proof of
 payment (a Polar subscription ID, or Apple's signed transaction) and issues a
 single-use token per UTC calendar month; the sync server records each
@@ -698,13 +703,20 @@ The bounds:
   before the deployment stay, and a legacy household has no end until
   the cut-over, even if its subscription lapses.
 - **Sharing an Apple ID or a code.** Every holder of the credential can
-  try, but only the bound claim secret renews (devices that share it
-  through iCloud Keychain compute the same token, usable once), so sharing
-  gives no more households than the bounds above.
-- **Leaving and creating again (open).** A subscriber who leaves their
-  household cannot create a new household with the same subscription in
-  the same month: this month's token was used to create the first one,
-  and the sync server refuses a used token. Not solved yet.
+  try, but only the bound claim secret renews (iOS devices of one
+  household derive it from a base shared through iCloud Keychain and
+  compute the same token, usable once), so sharing gives no more
+  households than the bounds above.
+- **Leaving and creating again.** A new household has a new claim secret
+  (the extension and Android delete theirs on leaving; iOS derives one
+  per household), so with the same subscription it is created through
+  the rebind above, once in 180 days, or without it once the old binding
+  is stale. The household left runs to its end date and is then
+  read-only, so the two are alive together for at most about 41 days in
+  any 180, the bound of the replacement rule. A second restart within
+  180 days waits for the date the claim service gives, or until the
+  binding of the household just left is stale. In the Sandbox the new
+  household is created at once (below).
 - **Sandbox.** A Sandbox purchase (App Review, TestFlight, where
   purchases are free) gets a token marked as a test for the current UTC
   day, valid at most 25 hours, on any device: Sandbox has no binding,
@@ -713,6 +725,29 @@ The bounds:
   renewed daily and deleted after 7 days. Xcode receipts are always
   refused. The Sandbox switch should be on only while a review or test
   needs it.
+
+**The household key in iCloud Keychain (iOS).** Earlier development
+builds (none released) kept the household key in one Keychain item,
+which, with "Keep the household key in iCloud Keychain" on, was the
+synchronizable item itself: every Apple device of the user read that one
+item as its key in use. An action on one device (joining another
+household, creating one, turning the switch off) then changed or removed
+the key under devices still in the old household: a device could get
+stuck, silently take another household's settings, or overwrite the new
+household's lists with the old one's. The key in use is now always
+device-only, and the iCloud copy (the key and its household id) is only
+offered: to a device in no household, as "Join this household", and to a
+device restored from a backup whose stored household id matches it.
+Writing or deleting the copy changes no device's key in use. What
+remains: anyone who can sign in to the Apple ID on a new device and
+unlock iCloud Keychain gets the copy, and with it the household, as a
+holder of the pairing code does (T7). The base of the claim secret is
+split the same way: each device derives only from its own device-only
+base in use, and the iCloud copy of the base exists while the switch is
+on. Turning the switch off on one device removes only the copies; every
+device keeps its base in use and can still renew. A device added after
+that cannot renew until it is the bound device, or until the switch is
+on again on some device and it adopts the copy that device writes.
 
 **The refund window.** A refund stops new tokens, not the current one.
 Apple's `REFUND` notification marks the refunded transaction, so its
@@ -750,8 +785,9 @@ can do what a thief of the code can do, below, and no more.
 **A thief of a subscription code or of a copy of a receipt.** Once the
 buyer has claimed, the thief is refused (`bound-to-other-device`): the
 thief does not have the buyer's claim secret, which never leaves the
-buyer's devices except to the claim service (and, on iOS, to the buyer's
-own iCloud Keychain). A thief who claims before the buyer ever does binds
+buyer's devices except to the claim service (on iOS, the random base it
+is derived from goes to the buyer's own iCloud Keychain and never to the
+claim service). A thief who claims before the buyer ever does binds
 the subscription, and the buyer then needs the rebind. The rebind is a
 bearer power too: a thief who also uses it takes the subscription back,
 and the buyer cannot rebind again for 180 days, so a persistent thief can

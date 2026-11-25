@@ -70,10 +70,15 @@ terms of use on the purchase card. The purchase, claim, household
 creation, pairing code, join, renewal, restore and lapse pass automated
 tests on the simulator against local test servers; they have not been
 tried against Apple's sandbox or the live servers. State on 25 November 2026: the claim service was deployed that day (a Railway service; its hostname, claim.sitrshield.com, waits for its DNS records; it accepts Apple sandbox receipts; Polar is not yet configured on it). The live sync server still runs the older code, which accepts only version 1 tokens, so an in-app purchase cannot yet create a household in production.
-Known open point: a subscriber who leaves their household cannot create a
-new household with the same subscription in the same month (the sync
-server refuses the already-used token; [threat-model.md](threat-model.md)
-T15). Rules: [sync-protocol.md](sync-protocol.md)
+A subscriber who leaves their household and creates a new one with the
+same subscription does so through the rebind, once in 180 days; in
+Apple's sandbox (App Review, TestFlight) the new household is created at
+once. On iOS the claim secret is derived for each household, and the
+household key kept in iCloud Keychain is a copy that is only offered, so
+a kept key no longer stops a new household. Not yet tested on a device:
+iCloud Keychain between two Apple devices, and the production rebind
+through the app's screens ([threat-model.md](threat-model.md) T15).
+Rules: [sync-protocol.md](sync-protocol.md)
 §Entitlement version 2 (planned).
 
 Both apps are MPL-2.0 source (the blocklist data is CC BY-SA 4.0). The

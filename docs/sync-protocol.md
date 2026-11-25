@@ -186,10 +186,11 @@ The same rules apply in open mode as before: a server with no
   across renewals. On the website it is also the subscription code.
 - **Marker**: a keyed hash of the subscription ID (below). The claim
   service stores markers, never subscription IDs.
-- **Claim secret**: 32 random bytes that a client generates before its
-  first claim for a subscription and keeps with the credential. It is
-  sent with every claim. It never goes to the sync server and never into
-  the household blob.
+- **Claim secret**: 32 bytes that a client sends with every claim:
+  random bytes generated before its first claim for a subscription and
+  kept with the credential, or, on iOS, a value derived for each
+  household from such random bytes (§What each client must do). It never
+  goes to the sync server and never into the household blob.
 - **Binder**: a keyed hash of the claim secret, stored with the marker.
   The first successful claim for a marker sets it; later claims must
   carry the same claim secret. The marker is then **bound** to that claim
@@ -352,14 +353,15 @@ secret in the same period yields the same `jti` and the same `exp`;
 Ed25519 signatures are deterministic, so the token is byte-identical
 unless `plan` or `term` changed in between. Either way the sync server
 accepts only one token with that `jti`. A retry is therefore safe, and
-two devices that share a claim secret (iOS devices through iCloud
-Keychain) get the same token.
+two devices that share a claim secret (iOS devices of one household,
+through the base they share in iCloud Keychain) get the same token.
 
 **Why the `jti` joins nothing.** The `jti` is an HMAC output under a key
 the sync process does not hold, so to the sync server it is a random
 value. The claim service could recompute a `jti` only with the claim
 secret, and it stores only the binder, from which the claim secret (256
-random bits) cannot be recovered. So neither database, nor both together
+random bits, or on iOS an HMAC output under 256 random bits it never
+sees) cannot be recovered. So neither database, nor both together
 with the claim key, can link a used `jti` to a marker through the `jti`.
 Dates do not link them either: every production token of a month has the
 same `exp`. What remains is time and requests: an operator who watches
@@ -410,7 +412,7 @@ checked, and unknown fields are ignored.
   `b`) in its canonical 36-character form (any case; lower-cased before use); for
   `apple`, the compact JWS of the signed transaction.
 - `claim_secret`: the client's claim secret for this subscription, the
-  same value every month.
+  same value every month (on iOS, for the same household).
 - `replace`: optional, default `false`. See the replacement rule.
 - `current`: optional, default `false`. `true` asks for the current
   month's token even in the last 7 days of a month (§The issue period).
@@ -1125,9 +1127,39 @@ Rules for all clients:
   household device can read the blob, including a child's, and the claim
   secret with the credential is the power to renew or rebind the
   subscription. One claimer per subscription is the point of the binding.
+
+  On iOS the 32 random bytes are a **base**, which is never sent to any
+  server. The claim secret sent is derived from it for the household the
+  claim is for:
+
+  ```
+  claim secret = base64url(HMAC-SHA-256(base, "sitr-claim-secret v1" ‖ 0x00 ‖ household id))
+  ```
+
+  `household id` is the household id of §Keys in the form used in the
+  URL path: its 32 lower-case hex characters, as ASCII bytes (not the 16
+  raw bytes). base64url is without padding, so the value has 43
+  characters, the format the claim API requires. Test vector: base =
+  bytes `00 01 … 1f`, household id `00112233445566778899aabbccddeeff` →
+  `Jvv2TL98OSBaTxHriKLdlc7BhmiBB4FbVod1de0_lz0`.
+
+  Why: devices of one household must present the same claim secret, so
+  that any of the user's Apple devices sharing the base through iCloud
+  Keychain can renew it; and a new household must not present the old
+  household's claim secret, because the same claim secret in the same
+  period gets the same token, which the sync server refuses once used
+  (`token-used`). On iOS, then, the value sent is the same every month
+  for the same household. Each device derives only from its own base in
+  use, a device-only item; a copy may be kept in the user's iCloud
+  Keychain (§iCloud Keychain). The base in use is not deleted with any
+  credential, because Sitr stores none on iOS: leaving a household and
+  turning off the switch "Keep the household key in iCloud Keychain" both
+  keep it. The base never leaves the device except to the user's own
+  iCloud Keychain, so the claim service cannot test a claim secret
+  against a household id.
 - **Who claims.** Only the device bound to the subscription renews it
-  (on iOS, every device that shares the claim secret through iCloud
-  Keychain). Other guardian devices of the household that hold the
+  (on iOS, every device of the household that shares the base through
+  iCloud Keychain). Other guardian devices of the household that hold the
   credential do nothing while `E` keeps moving.
 - **When to claim.** A device that holds a credential claims: (a) to
   create a household; (b) at once, when it has never applied a version 2
@@ -1312,11 +1344,19 @@ creation.
 
 **iOS.** Sitr stores no credential: StoreKit holds the transaction, and
 the app reads the latest one (`Transaction.currentEntitlements`) when a
-claim is due. The claim secret is a Keychain item, synchronizable in
-iCloud Keychain together with the household root secret when the switch
-below is on, and device-only when it is off. The token lives in App
-Group storage. Purchase flow: the purchase sheet, then the claim, then
-the household is created, then the pairing code is shown. The app
+claim is due. The claim secret's base in use is a device-only Keychain
+item, with a copy in iCloud Keychain under the rules below. The token lives in App Group storage. Purchase flow: the purchase
+sheet, then the new household's key is made (so its household id, and
+with it the claim secret, is known before the first claim), then the
+claim, then the household is created, then the pairing code is shown.
+That key is kept on the device until the household exists: across a
+refused claim, a lost answer, an abandoned attempt and a relaunch, so
+that every retry derives the same claim secret. It is dropped only when
+the household exists or when the user gives up in a way the app offers.
+Once a claim may have bound that claim secret, or used the rebind, a
+new key would derive another one; so in production, after giving up,
+the next attempt can get `bound-to-other-device`, and, if the rebind was
+already used, `replacement-used`. The app
 finishes the StoreKit transaction once the token is stored or the claim
 is finally refused. Claims also run on `Transaction.updates`, on
 foreground and in the background refresh task. Restore calls
@@ -1324,17 +1364,107 @@ foreground and in the background refresh task. Restore calls
 by pairing code and has no purchase on its Apple ID holds no credential;
 it shows `E` and the lapse state only.
 
-**iCloud Keychain (owner's decision D4).** The iOS app keeps the household
-root secret, and the claim secret, as synchronizable Keychain items when
-the switch "Keep the household key in iCloud Keychain" is on (on by
-default). The buyer's other Apple devices then get both, so they can
-rejoin and renew without a rebind; they compute the same token as the
-first device, and only one copy of it can be used. Turning the switch off
-writes non-synchronizable items and deletes the synchronizable ones. A
-device on the same Apple ID that finds the root secret offers to join the
-household; joining that way goes through the same gate, wait and PIN as
-joining by pairing code. This is a flow from the device to Apple, not to
-Sitr.
+**Leaving and creating again (iOS).** Leaving deletes the device's key in
+use (below) and keeps the base. Joining the same household again, by
+pairing code or from the iCloud copy, derives the same claim secret and
+needs no rebind. A new household has a new household id and so a new
+claim secret, so creating one with the same subscription goes through
+the rebind exactly as for the Polar clients (§Extension and Android,
+"Leaving the household": it "gets `bound-to-other-device` and needs the
+rebind that is possible once in 180 days"), unless the old binding is
+already stale. In the Sandbox there is no binding, and the new
+household is created at once. On `bound-to-other-device` at creation
+the app asks "Start the household on this device?", with the text "This
+subscription renews another household. Moving the renewal here can be
+done once in 180 days. The other household keeps working until the end
+of its current period, then becomes read-only.", and claims with
+`replace: true` only after "Start here", which is gated like "Renew on
+this device". On `replacement-used` it shows "The renewal was moved recently. A new
+household can be started on <date>.", the date from `retry_after`, or,
+without it, "in up to 180 days" in place of "on <date>". Devices still in the old household derive the old
+claim secret; after the rebind they get `bound-to-other-device` and
+follow the rules above (the neutral "waiting for renewal" state, then
+read-only after `E`).
+
+**iCloud Keychain (owner's decision D4).** The iOS app keeps the
+household key in two Keychain items:
+
+- the **key in use**: the root secret of the household the device is
+  in. Always device-only (never synchronizable), readable after the
+  first unlock so that background sync works on a locked device.
+- the **iCloud copy**: a synchronizable item holding a household's root
+  secret and that household's id. There is one copy per iCloud Keychain,
+  shared by all the user's Apple devices; the switch "Keep the household
+  key in iCloud Keychain" (on by default) is set on each device.
+
+Only a device with the switch on writes the copy: when it creates or
+joins a household, and when the switch is turned on while it is in a
+household. Each write replaces the earlier copy, of whichever household.
+The copy is deleted only when the user turns the switch off, on any
+device, or taps "Remove from iCloud Keychain"; that deletes it for all
+the user's devices. No device deletes or rewrites it on its own, at
+launch or at any other time. Leaving deletes the key in use, always, and
+keeps the copy, so the user's Apple devices can rejoin. Creating a
+household while a copy of another household exists is allowed, after one
+confirmation; with the switch on, the new household's key then replaces
+the copy.
+
+The copy is read in two places only, both only on a device whose switch
+is on, and is never used as a key anywhere else:
+
+1. A device in no household that finds a copy offers to join that
+   household. Joining that way goes through the same gate, wait and PIN
+   as joining by pairing code.
+2. A device whose stored settings say it is in a household but that has
+   no key in use (for example a phone restored from a backup, to which
+   device-only items do not travel) adopts the copy as its key in use
+   only if the copy's household id equals its stored household id.
+   Otherwise it adopts nothing and says that it has no household key and
+   should leave the household and join again with a pairing code.
+
+So no action on one device changes the key in use on another (among
+devices running a build with the two items): a device still in the old
+household keeps its device-only key whatever happens to the copy.
+
+The base of the claim secret is split the same way:
+
+- the **base in use**: a device-only item, readable after the first
+  unlock. It is the only base a device derives claim secrets from.
+- the **iCloud copy of the base**: a synchronizable item, one per iCloud
+  Keychain. Only a device with the switch on writes it: when it first
+  creates its base, and when the switch is turned on (it then writes its
+  own base in use as the copy, replacing any copy). It is deleted only
+  when the user turns the switch off on some device; every device's base
+  in use stays.
+
+A device gets its base in use in this order: its device-only item, if
+it has one, always; otherwise, if its switch is on and a copy exists, it
+adopts the copy as its device-only base; otherwise it creates 32 random
+bytes and, if its switch is on, writes the copy.
+
+A device whose switch is off neither reads nor writes either iCloud
+copy, of the base or of the household key: it shows no "Join this
+household" offer and no "Start a new household?" confirmation because of
+a copy, and adopts nothing.
+
+So the buyer's Apple devices that share the base derive the same claim
+secret for their household and renew without a rebind; they compute the
+same token, and only one copy of it can be used. After one device turns
+the switch off, the other devices that already hold the base keep
+deriving the same claim secret and can still renew. A device that never
+had the base and finds no copy creates its own, derives another claim
+secret, gets `bound-to-other-device` and shows the neutral "waiting for
+renewal" state, as any second device of a Polar household does. This is
+a flow from the device to Apple, not to Sitr.
+
+Earlier builds kept the household key in one item, and the base in
+one item, each the synchronizable item itself while the switch was on.
+On the first launch of a build with the split, a device in a household
+keeps that key as its device-only key in use, written before any
+synchronizable item is removed, and, if the old item was synchronizable
+and the switch is on, writes the iCloud copy with the household id. The
+existing base likewise becomes the device-only base in use first; if it
+was synchronizable and the switch is on, it is also the copy.
 
 ### How this is tested before Apple's setup exists
 
@@ -1385,7 +1515,10 @@ for production to accept them.
   pointed at the local servers (for example by a launch argument), and an
   App Transport Security exception for `localhost` exists only in the
   Debug configuration. The whole purchase flow (buy, claim, create,
-  renew, restore) runs on the simulator this way.
+  renew, restore) runs on the simulator this way. The local claim server
+  treats Xcode receipts as Sandbox, which has no binding, so the binding
+  and the rebind are not reached through the app this way; through the
+  app's own screens they are not yet tested on a device.
 - Release builds: the override code is compiled out (`#if DEBUG`), the
   base URL is the production constant, no StoreKit configuration file is
   included and there is no ATS exception. A Release build can talk only
@@ -1400,8 +1533,8 @@ today; Polar's sandbox API (`SITR_POLAR_API`) serves manual tests.
 
 | Case | What happens |
 |---|---|
-| Lost device | iOS with the iCloud copy on: the buyer's other Apple devices have the transaction and the claim secret and renew as before. Otherwise another device with the credential (extension and Android: enter the subscription code) gets `bound-to-other-device`. If `E` has not moved 2 days before it, the user may rebind with `replace: true` and get the token the period rule gives, or, without using the rebind, wait until `E` has passed (the 4th), when the old binding is stale (unless the lost device had already claimed next month's token) and a plain claim binds it; the household is read-only in between, and other devices show the neutral "waiting for renewal" state. |
-| Lost everything | Every device, the pairing code and the Keychain copy are gone, so the household's key and the claim secret are gone. The subscription still works: create a new household with a rebind. If a rebind was made in the last 180 days, wait until the lost claim secret's newest token expires; its binding is then stale and the first claim binds the new device. That is the next 4th, or, if the lost device had already claimed next month's token in the last week, the 4th of the month after: at most about 40 days. The old household lapses and is deleted after 18 months idle. |
+| Lost device | iOS with the iCloud switch on: the buyer's other Apple devices in the household have the transaction and the claim secret's base (their own base in use, or the iCloud copy), derive the same claim secret and renew as before. Otherwise another device with the credential (extension and Android: enter the subscription code) gets `bound-to-other-device`. If `E` has not moved 2 days before it, the user may rebind with `replace: true` and get the token the period rule gives, or, without using the rebind, wait until `E` has passed (the 4th), when the old binding is stale (unless the lost device had already claimed next month's token) and a plain claim binds it; the household is read-only in between, and other devices show the neutral "waiting for renewal" state. |
+| Lost everything | Every device, the pairing code and the iCloud Keychain copies are gone, so the household's key and the claim secret (on iOS, its base) are gone. The subscription still works: create a new household with a rebind. If a rebind was made in the last 180 days, wait until the lost claim secret's newest token expires; its binding is then stale and the first claim binds the new device. That is the next 4th, or, if the lost device had already claimed next month's token in the last week, the 4th of the month after: at most about 40 days. The old household lapses and is deleted after 18 months idle. |
 | Lost subscription code | The household keeps working; the bound device still holds the code. If that device is lost too, the household runs until `E`, then is read-only. The buyer can read the subscription ID through Polar's customer portal (whether the portal page shows it, rather than only its API, is to confirm), or the owner looks it up in Polar from the buyer's email. |
 | Refund (Apple) | The `REFUND` notification records the refunded transaction; no further token from that receipt. A later renewal or new purchase is a different transaction and claims normally; if Apple does not stop auto-renewal after a refund (to confirm), the next renewal therefore gets tokens, which is the intended reading. Without one, the household is read-only after its current `E`: the 4th of the next month, or of the month after if next month's token was already claimed in the last week; at most about 41 days later. |
 | Refund (Polar) | Only after the owner revokes the subscription in Polar: claims then get `inactive` from the live status (nothing is stored), and the household is read-only after its current `E`, as above. |
@@ -1415,8 +1548,9 @@ today; Polar's sandbox API (`SITR_POLAR_API`) serves manual tests.
 | Legacy household converted | A legacy household is not lapsed before the cut-over (`E` is the cut-over date, or none), so any usable token, early or not, converts it; it then renews like any other. On or after the cut-over it is lapsed, and the device claims with `current: true` first. |
 | Test household | Sandbox tokens are for the current UTC day and never early, so the early rule never applies to them. |
 | Clock skew | Servers decide by their own clocks. A client's clock only moves when it claims (see Clocks). |
+| Leave and start a new household | Production: the new household has a new claim secret (Polar clients deleted theirs on leaving; iOS derives it from the new household id), so its first claim gets `bound-to-other-device`, unless the old binding is already stale. With the user's agreement, `replace: true` rebinds, once in 180 days, and the new household is created. The old household keeps its `E` and is read-only after it; its devices get `bound-to-other-device` and show the neutral "waiting for renewal" state. A second restart within 180 days gets `replacement-used`: it waits for `retry_after`, or until the binding of the household just left is stale (its newest token has expired), when a plain claim binds. Sandbox (App Review, TestFlight): no binding, so the new household is created at once. |
 | Token claimed but never used | The bound device asks again with the same claim secret and gets the same token. An unused token simply expires. |
-| Two devices claim at once | With the same claim secret (iOS through iCloud Keychain): both get the same token; the sync server uses it once and the second `PUT` counts as no token. With different claim secrets: the first to bind wins; the other gets `bound-to-other-device` and does nothing while `E` moves. |
+| Two devices claim at once | With the same claim secret (iOS devices of one household that share the base through iCloud Keychain): both get the same token; the sync server uses it once and the second `PUT` counts as no token. With different claim secrets: the first to bind wins; the other gets `bound-to-other-device` and does nothing while `E` moves. |
 | Replay of an old receipt or token | Paid end in the past → `inactive`. A receipt of a refunded transaction → `revoked` via `revoked_transactions`. A receipt of the current period without the bound claim secret → `bound-to-other-device`. A held early token used on a lapsed household is refused until its `per`. |
 | Stolen subscription code, or a copy of a receipt | Once the buyer has claimed, the thief gets `bound-to-other-device`. A thief who claims before the buyer ever does binds the subscription; the buyer then needs a rebind. A thief who also rebinds (once in 180 days, the same allowance the buyer has) takes it back, so a persistent thief with the code can hold it for up to 180 days at a time. The thief cannot reach the household (that needs the pairing code) and learns no buyer data from Sitr. A Polar code cannot be rotated: the fix is to cancel and buy again. Polar's subscription ID is also known to the owner, to every webhook consumer and to anyone with the organisation token; each of them is a "holder of the code" in this sense. A copy of an Apple receipt works only until its `expiresDate`. |
 | Polar down | `502 billing-unavailable`; retries at later syncs; the household works until `E`. |
