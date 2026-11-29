@@ -163,11 +163,22 @@ Reels blocking in the Facebook app, which any user can turn on. The
 service's name in Android's settings is now "Sitr guard" (it was "Sitr
 child lock").
 
+**The notice wording and the use changed again in 0.4.0 (2026-11-29), so
+the form must be submitted again.** A guardian can now ask for the lock
+from their own phone (a child phone applies it at its next sync, and the
+lock opens only with the guardian PIN, on that phone or from the
+guardian's); on Xiaomi phones the lock also closes the Second space and
+Dual apps screens, recognised by window class alone; and on a child phone
+Reels blocking can be the guardian's choice, set from the guardian's
+phone. The Reels blocking code itself did not change (`ReelsRules.kt`,
+`guard_service.xml` and the Reels path in `GuardService.kt` are the same
+as in 0.3.0).
+
 | Question | Answer |
 |---|---|
 | Why does your app need the Accessibility Services API? | **App functionality** only |
 | Do you collect and/or share personal or sensitive data using the accessibility capabilities? | **No**. Window text, and for Reels blocking the Facebook app's screen items, is processed in memory on the device and discarded; nothing is stored and nothing leaves the phone. Must match Data safety and the privacy policy |
-| Video link | **Recorded 2026-11-24 for 0.3.0 (versionCode 11, the redesigned screens)**: `assets/video/sitr-accessibility-review.mp4` (gitignored; 2:46, 720 × 1770, no sound, captions burned in; what it shows is listed under "Video for 0.3.0" below; script, step times and captions in `build/review-video/a11y-0.3.0-vc11/`). Upload it unlisted and paste the link. The versionCode 10 and 8 videos are kept as `sitr-accessibility-review-0.3.0-vc10.mp4` and `-vc8.mp4`; they show the screens before the redesign, so do not use them. Older record: `assets/video/sitr-accessibility-review.mp4` (gitignored; re-recorded 2026-11-11 on the `sitr-video` emulator with the 0.2.2 release build, whose disclosure names the Private DNS dialog, private space setup and the other settings pages that show Sitr's name; 1:47, captions burned in. Script, step times and captions are in `build/review-video/a11y-0.2.2/`. Older videos are kept as `sitr-accessibility-review-0.2.1.mp4` and `-0.2.0.mp4`). |
+| Video link | **Recorded 2026-11-29 for 0.4.0 (versionCode 12, the final release APK)**: `assets/video/sitr-accessibility-review.mp4` (gitignored; 3:42, 720 × 1770, 12.9 MB, no sound, captions burned in; what it shows is listed under "Video for 0.4.0" below; scripts, step times, captions and `build.py`, which assembles it, in `build/review-video/a11y-0.4.0-vc12/`). Upload it unlisted and paste the link. Older record: 2026-11-24 for 0.3.0 (versionCode 11, the redesigned screens), kept as `sitr-accessibility-review-0.3.0-vc11.mp4` (2:46; listed under "Video for 0.3.0" below; script, step times and captions in `build/review-video/a11y-0.3.0-vc11/`); its notice has the 0.3.0 wording, so do not use it. The versionCode 10 and 8 videos are kept as `sitr-accessibility-review-0.3.0-vc10.mp4` and `-vc8.mp4`; they show the screens before the redesign, so do not use them. Older record: `assets/video/sitr-accessibility-review.mp4` (gitignored; re-recorded 2026-11-11 on the `sitr-video` emulator with the 0.2.2 release build, whose disclosure names the Private DNS dialog, private space setup and the other settings pages that show Sitr's name; 1:47, captions burned in. Script, step times and captions are in `build/review-video/a11y-0.2.2/`. Older videos are kept as `sitr-accessibility-review-0.2.1.mp4` and `-0.2.0.mp4`). |
 
 Description wording if asked: "Sitr is a content filter and parental
 control. Its accessibility service has two separate uses. The service is off until it is turned
@@ -209,6 +220,65 @@ and any potential use cases". The page does not say that each use needs
 its own dialog. Sitr shows one dialog, about the accessibility service
 only, covering its two uses; this is read as allowed. If a reviewer
 objects, the fallback is a separate Reels-only dialog (a code change).
+
+**Video for 0.4.0 (recorded 2026-11-29, versionCode 12)**: the five
+parts Play's page asks for, plus the new remote lock, with captions, 3
+minutes 42 seconds. Recorded with the final release APK on two emulators
+in a test household made for it: `sitr-video` (1080 × 2400) as the child
+phone and `sitr-test` (run at 720 × 1520) as the guardian's phone, between
+1:46 and 1:59 PM. Captions say which phone is on screen. The Reels part
+reuses the Facebook clip recorded on 2026-11-24 on a phone with a test
+install of 0.3.0, because the emulator has no Facebook and Reels blocking
+did not change in 0.4.0; only Facebook's tab bar and Sitr's message from
+that clip are used (no Sitr screen from it), and a caption says when and
+with which version it was recorded.
+1. 0:00 Open Sitr on the child phone. The Child lock tab shows step 1
+   (always-on VPN) On and step 2, "Accessibility guard", Off: the service
+   is not on.
+2. 0:10 Filters tab (with the child phone's note that the guardian can set
+   these) → "Social media" → "Block Reels in the Facebook app" → the
+   notice "Before you turn on Sitr's accessibility service" in its 0.4.0
+   wording, shown whole and scrolled slowly to its last sentence (47
+   seconds).
+3. 1:06 Decline: "No thanks". The switch stays off and nothing opens.
+4. 1:10 The switch again: the same notice → "I agree" → Android's
+   Accessibility settings ("Sitr guard", Off) → the "Sitr guard" page with
+   its description → switched on → Android's own dialog → Allow. Back in
+   Sitr the switch is on and "Social media" reads "Reels blocking is on."
+5. 1:42 Reels blocking in use, the 24 November phone clip: the Reels tab
+   is tapped twice and each time Facebook returns to Home with "Reels are
+   off in Sitr"; Marketplace, Friends and Home stay open. The feed is
+   blacked out and a card on screen says so.
+6. 2:03 Child lock on the child phone: "Lock this phone" → Sitr's Home
+   lists "Child lock: Guard mode is on" → Sitr's App info opens and is
+   closed with "Locked by Sitr — ask your guardian."; the uninstall prompt
+   and Settings → VPN are closed the same way → Display settings stays
+   open → 2:29 the locked Child lock tab lists the
+   screens it closes, with the caption "On Xiaomi phones it also closes
+   Second space and Dual apps; not shown, this is a stock Android phone."
+7. 2:40 "Turn off child lock (guardian PIN)" → the PIN is typed (the
+   dialog shows only dots) → the lock is off.
+8. 2:50 Remote lock: on the guardian's phone, Family → Child phones →
+   "Lock child phones" → "Lock requested at 1:56 PM, confirmed by 0
+   phone(s)". On the child phone, Family → "Sync now" → Child lock tab
+   "Guard mode is on" → Sitr's App info is closed.
+9. 3:20 Remote unlock: on the guardian's phone, after a sync, "Lock
+   requested at 1:56 PM, confirmed by 1 phone(s)" → "Unlock child phones"
+   asks for the guardian PIN → "Unlock requested at 1:58 PM, confirmed by
+   0 phone(s)". The child phone's sync after that (lock off, App info open
+   again) was recorded but left out of the cut to keep it shorter.
+
+Known small things in the 0.4.0 cut: the uninstall prompt is closed before
+it is drawn (only the screen dimming and the message show); the
+recorder stopped taking frames while each PIN dialog said "Checking…", so
+the result after each PIN (the unlocked Child lock tab, the guardian's
+"Unlock requested" line) is a 2–4 second clip recorded straight after; a
+few waits are cut (uiautomator lookups and idle holds); at 3:42 it is
+over the 3:30 aimed for, and only cuts inside the notice would close the
+gap; the child phone's
+Child lock tab shows the app's own red "USB debugging is on" warning; the
+status bars show Android's own icons for its screen-lock reminder and
+"Serial console enabled".
 
 **Video for 0.3.0 (recorded 2026-11-24, versionCode 11)**: the five
 parts Play's page asks for, with captions, 2 minutes 46 seconds. It
@@ -257,7 +327,7 @@ Not in the video: a reel opened from the feed (it would show a real
 person's reel from the owner's account). The child lock and Reels
 blocking on together, with Facebook in front, were checked on a phone on
 2026-11-24. If the use changes later, Play requires submitting this form
-again; it has changed in 0.3.0 (above).
+again; it has changed in 0.3.0 and in 0.4.0 (above).
 
 ## Data safety form
 
@@ -360,9 +430,12 @@ cached Chrome for Testing in headless mode at the exact pixel size):
   **All five were retaken on 2026-11-24** from the 0.3.0 (versionCode 11)
   release build, after the redesign that added the tab bar (Home, Filters,
   Lists, Family, Child lock). Filter categories shows the open "Social
-  media" section with the "Block Reels in the Facebook app" switch; the
-  Family picture shows the guardian's screen with the pairing code hidden
-  behind its "Show pairing code" button. `feature-1024x500.png` was
+  media" section with the "Block Reels in the Facebook app" switch.
+  **The Family picture (5) was retaken on 2026-11-29** from the 0.4.0
+  (versionCode 12) release build: the guardian's "Child phones" settings
+  and the "Lock child phones" card; no pairing code is on screen. The
+  0.3.0 raw capture is kept as `raw/shot-family-0.3.0.png`.
+  `feature-1024x500.png` was
   re-rendered the same day with the line "Family content filter."
 - `video/sitr-promo-1080p.mp4` — 1920×1080, 70 s, silent promo for the
   "Video" field of the store listing: intro card → the review recording
