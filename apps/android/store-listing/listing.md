@@ -24,8 +24,7 @@ watched.
 **Private by design, not by promise**
 
 Most content filters route your traffic through their servers or phone home
-about what you visit. Sitr does neither, and you don't have to take our word
-for it:
+about what you visit. Sitr does neither:
 
 • Filtering happens on your device, by DNS. Sitr looks at the hostname your
   apps ask for, decides in memory, and discards it. Nothing is logged or sent.
@@ -35,17 +34,23 @@ for it:
 • The blocklist is identical for every user and published openly, so we have
   no way to see which sites you visit — and you can see and contest every rule.
 • No account, no analytics, no crash reporting, no ads, no third-party SDKs.
-  Analytics aren't "off by default" — they don't exist in the code.
-• Open source with a reproducible build: anyone can rebuild the unsigned app and
-  compare it against the published checksum.
+• Open source, with a reproducible build anyone can check against the
+  published checksum.
 
 **Why Android shows a VPN key icon**
 
 Android's only system-wide filtering mechanism is a local VPN. Sitr's VPN is
 DNS-only: the tunnel routes nothing but DNS lookups, and the app cannot see,
 proxy, or inspect any other traffic. There is no TLS interception and no
-Sitr server in the path. The design and its limits are documented in the
-public threat model.
+Sitr server in the path.
+
+**Banking apps that say "VPN detected"**
+
+Some banking apps refuse to open while any VPN is on, and they can't tell
+Sitr's local filter from a real VPN. Tap Pause on Sitr's Home screen (5 or
+15 minutes) and do your banking; protection comes back by itself. Up to 15
+minutes an hour; it asks for the guardian PIN and is refused on a child's
+phone.
 
 **What it does**
 
@@ -62,8 +67,7 @@ public threat model.
   optional wait (5 minutes to 24 hours) before loosening changes
 • Optional Sitr Family household: shares lists and the guardian's settings
   for child phones across devices, end-to-end encrypted, unreadable to us
-• Shows a red "protection inactive" warning if filtering ever stops,
-  instead of pretending
+• Shows a red "protection inactive" warning if filtering ever stops
 • Optional Reels blocking in the Facebook app: closes the Reels tab and
   full-screen reels. Feed previews stay; not in browsers
 • Optional child lock (Sitr Family): on a child's phone, protection can't be
@@ -78,18 +82,16 @@ public threat model.
 No monitoring. Sitr never records, reports, or shows anyone what you or your
 children browse. No screenshots, no location, no app lists. The optional
 Family plan stores exactly one thing on our server: an
-end-to-end-encrypted household-settings blob we cannot decrypt — household
-preferences, never browsing.
+end-to-end-encrypted household-settings blob we cannot decrypt.
 
 Honest limits: a fixed Private DNS hostname conflicts with Sitr; Sitr
 shows red and tells you to set it to Automatic or Off. A browser's own
 "Secure DNS" with a chosen provider bypasses filtering; the encrypted-DNS
 switch blocks well-known providers, so pages fail until Secure DNS is back
-on automatic (tested with Chrome on Android 15). Providers set by IP
+on automatic. Providers set by IP
 address or not listed still bypass. Most of the list comes from public
 lists checked by name, so some entries will be wrong: use "Report a
-site" (a public form or your mail app; Sitr sends nothing). Fixes come
-with app updates.
+site" (a public form or your mail app; Sitr sends nothing).
 
 Source, blocklist, appeals: https://github.com/terrancoder/sitr
 
