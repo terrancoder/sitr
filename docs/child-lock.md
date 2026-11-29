@@ -74,7 +74,7 @@ space), work profile and other users (Settings → System → Users).
 3. Tap "Lock this phone".
 
 To turn it off: Sitr → Child lock → Turn off child lock, then the
-guardian PIN. While the lock is on, the phone cannot leave its household
+guardian PIN, or from the guardian's phone (below). While the lock is on, the phone cannot leave its household
 ("Turn off the child lock before you leave the household."); once it is
 off, a child's phone leaves only with the guardian PIN.
 

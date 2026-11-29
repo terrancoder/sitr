@@ -306,7 +306,8 @@ Absent by design, and to stay that way: QUERY_ALL_PACKAGES, camera,
 location, storage, Device Admin. An Accessibility service ("Sitr
 guard") has two uses, each off until switched on in Sitr: the child lock,
 which a guardian turns on ([child-lock.md](child-lock.md)), and Reels
-blocking in the Facebook app, which the user turns on
+blocking in the Facebook app, which the user turns on, or a guardian for
+a child phone
 ([reels-blocking-privacy.md](reels-blocking-privacy.md)). It reads no
 app other than Facebook and the system screens the child lock uses.
 

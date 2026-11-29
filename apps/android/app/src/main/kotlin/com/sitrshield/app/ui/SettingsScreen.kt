@@ -77,8 +77,8 @@ fun SettingsScreen(ctx: UiCtx) {
                 "Sitr's accessibility service has two optional uses. While a " +
                 "guardian has the child lock on, Sitr reads the text of Settings, " +
                 "installer, Play Store and system windows on this device to " +
-                "close the screens that would switch it off. While you have " +
-                "Reels blocking on, Sitr reads the Facebook app's screen each " +
+                "close the screens that would switch it off. While " +
+                "Reels blocking is on, Sitr reads the Facebook app's screen each " +
                 "time it changes, only to check whether it is Reels. That text " +
                 "is thrown away at once; nothing is stored, logged or sent. " +
                 "Sitr reads no other apps.",
@@ -93,7 +93,8 @@ fun SettingsScreen(ctx: UiCtx) {
         Text("Staying protected", style = MaterialTheme.typography.titleMedium)
         Text(
             "For protection that survives reboots, enable Always-on VPN for " +
-                "Sitr in system Settings → Network → VPN. Leave \"Block " +
+                "Sitr in system Settings → VPN (on some phones under Network & " +
+                "internet). Leave \"Block " +
                 "connections without VPN\" OFF — Sitr's tunnel carries only " +
                 "DNS, so that setting would block everything else.\n\n" +
                 "Honestly stated: without the child lock, a determined user " +
@@ -314,6 +315,12 @@ fun LicenceScreen(ctx: UiCtx) {
     val context = LocalContext.current
     val notice = remember {
         runCatching { context.assets.open("NOTICE.txt").use { it.readBytes().decodeToString() } }
+            // Hard-wrapped markdown: rejoin wrapped lines (not list items or
+            // headings) and drop the markup for reading. The asset stays verbatim.
+            .map {
+                it.replace(Regex("(?<=\\S)\n(?=[^\n\\-#=])"), " ")
+                    .replace(Regex("(?m)^#+ |\\*\\*|`"), "")
+            }
             .getOrElse { "The licence notice is missing from this build." }
     }
     BackLink(onClick = { ctx.navigate(Screen.SETTINGS) })

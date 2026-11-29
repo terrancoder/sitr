@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
@@ -35,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -99,9 +102,14 @@ fun FamilyScreen(ctx: UiCtx) {
 @Composable
 private fun NoHousehold(ctx: UiCtx) {
     var code by rememberSaveable { mutableStateOf("") }
-    var joinAsChild by rememberSaveable { mutableStateOf(false) }
+    // No role until one is picked: a Join tapped without looking made a
+    // child's phone a guardian phone (two-phone test, 2026-11-28).
+    var joinAsChild by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var token by rememberSaveable { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
+    // One message per card, under its own button: a join error printed
+    // below the Create card sat under the tab bar.
+    var joinError by remember { mutableStateOf<String?>(null) }
+    var createError by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
 
     Text(
@@ -118,7 +126,7 @@ private fun NoHousehold(ctx: UiCtx) {
         CardTitle("Join a household")
         OutlinedTextField(
             value = code,
-            onValueChange = { code = it; error = null },
+            onValueChange = { code = it; joinError = null },
             placeholder = { Text("Pairing code (XXXX-XXXX-…)") },
             trailingIcon = {
                 // Read only on tap: Android 12+ shows a toast on every clipboard read.
@@ -126,30 +134,40 @@ private fun NoHousehold(ctx: UiCtx) {
                     context.getSystemService(ClipboardManager::class.java).primaryClip
                         ?.takeIf { it.itemCount > 0 }
                         ?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
-                        ?.let { code = it; error = null }
+                        ?.let { code = it; joinError = null }
                 }) { Text("Paste") }
             },
             shape = FieldShape,
             modifier = Modifier.fillMaxWidth(),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            RoleChoice("Guardian", chosen = !joinAsChild, Modifier.weight(1f)) { joinAsChild = false }
-            RoleChoice("Child device", chosen = joinAsChild, Modifier.weight(1f)) { joinAsChild = true }
+            RoleChoice("Guardian", chosen = joinAsChild == false, Modifier.weight(1f)) {
+                joinAsChild = false; joinError = null
+            }
+            RoleChoice("Child device", chosen = joinAsChild == true, Modifier.weight(1f)) {
+                joinAsChild = true; joinError = null
+            }
         }
         PrimaryButton(
             "Join",
             onClick = {
+                val asChild = joinAsChild
+                if (asChild == null) {
+                    joinError = "Choose Guardian or Child device first."
+                    return@PrimaryButton
+                }
                 ctx.attemptJoin {
                     when (val joined = ctx.actions.joinHousehold(
-                        code, if (joinAsChild) "child" else "guardian",
+                        code, if (asChild) "child" else "guardian",
                     )) {
-                        is SitrResult.Err -> error = joined.message.sentence()
+                        is SitrResult.Err -> joinError = joined.message.sentence()
                         is SitrResult.Ok -> {}
                     }
                 }
             },
         )
-        if (joinAsChild) {
+        joinError?.let { Text(it, color = ProtectionRed, style = MaterialTheme.typography.bodyMedium) }
+        if (joinAsChild == true) {
             Note("Joining as a child device clears this phone's own \"Always allow\" list.")
         }
     }
@@ -164,7 +182,7 @@ private fun NoHousehold(ctx: UiCtx) {
         )
         OutlinedTextField(
             value = token,
-            onValueChange = { token = it; error = null },
+            onValueChange = { token = it; createError = null },
             placeholder = { Text("sitr-ent-v1.… (paste your token)") },
             shape = FieldShape,
             modifier = Modifier.fillMaxWidth(),
@@ -173,16 +191,12 @@ private fun NoHousehold(ctx: UiCtx) {
             "Create household",
             onClick = {
                 when (val created = ctx.actions.createHousehold(token)) {
-                    is SitrResult.Err -> error = created.message.sentence()
+                    is SitrResult.Err -> createError = created.message.sentence()
                     is SitrResult.Ok -> {}
                 }
             },
         )
-    }
-
-    error?.let {
-        Spacer(Modifier.height(12.dp))
-        Text(it, color = ProtectionRed, style = MaterialTheme.typography.bodyMedium)
+        createError?.let { Text(it, color = ProtectionRed, style = MaterialTheme.typography.bodyMedium) }
     }
 }
 
@@ -301,6 +315,9 @@ private fun InHousehold(ctx: UiCtx) {
     var revealedCode by remember { mutableStateOf<String?>(null) }
     var newPin by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
+    // The message prints below Leave, off-screen: scroll it into view.
+    val messageView = remember { BringIntoViewRequester() }
+    LaunchedEffect(message) { if (message != null) messageView.bringIntoView() }
     var hashing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -448,7 +465,7 @@ private fun InHousehold(ctx: UiCtx) {
                 // stops the keyboard from learning it.
                 OutlinedTextField(
                     value = newPin,
-                    onValueChange = { newPin = it },
+                    onValueChange = { newPin = it; message = null },
                     placeholder = { Text(if (hasPin) "New PIN (4–32 characters)" else "PIN (4–32 characters)") },
                     keyboardOptions = PinKeyboard,
                     singleLine = true,
@@ -620,7 +637,7 @@ private fun InHousehold(ctx: UiCtx) {
 
     message?.let {
         Spacer(Modifier.height(12.dp))
-        Text(it, style = MaterialTheme.typography.bodyMedium)
+        Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.bringIntoViewRequester(messageView))
     }
 }
 

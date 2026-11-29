@@ -7,7 +7,9 @@ and `apps/android/app/src/main/kotlin/com/sitrshield/app/lock/GuardService.kt`.*
 ## What it does
 
 "Block Reels in the Facebook app" is a switch on Sitr's Filter categories
-screen. It is off until you turn it on, and it is free. When the Reels
+screen. It is off until you turn it on (on a child phone in a Sitr
+Family household, a guardian can also turn it on from their own phone),
+and it is free. When the Reels
 tab is open in the Facebook app, Sitr switches Facebook to its first tab
 (Home). When a reel is open full screen, Sitr presses Back. Each time, it
 shows the message "Reels are off in Sitr".
@@ -46,8 +48,10 @@ Nothing is kept. The text exists in the phone's memory only while that
 one screen change is checked: a median of 6.4 ms measured while scrolling
 the feed, and up to a few hundred milliseconds in the full-screen reel
 player. There is no retention period, because nothing is stored. The only
-setting saved is whether the switch is on, on this phone only; it is not
-part of a Sitr Family household and is never synced.
+setting saved is whether the switch is on, on this phone. On a child
+phone in a Sitr Family household, a guardian can also set it from their
+own phone; that choice travels end-to-end encrypted in the household
+state and replaces the phone's switch when the guardian changes it.
 
 ## What Sitr never does
 
@@ -56,7 +60,8 @@ part of a Sitr Family household and is never synced.
 - Nothing is sent anywhere: not to us, not to a guardian, not to anyone.
 - No other apps. Apart from Facebook, the accessibility service gets
   events only from the system screens the child lock uses (Settings, app
-  installers, the Play Store and system dialogs). It reads their text
+  installers, the Play Store, system dialogs and, on Xiaomi phones, the
+  Second space and Dual apps screens). It reads their text
   only while a guardian has the child lock on, and otherwise ignores
   them.
 - Nothing from Facebook while the switch is off.
@@ -66,7 +71,9 @@ part of a Sitr Family household and is never synced.
 Switch off "Block Reels in the Facebook app" on the Filter categories
 screen. In a Sitr Family household with a guardian PIN, this needs the
 PIN; on a child's phone it is refused; if you set "Wait before
-loosening", the wait applies. You can also switch off "Sitr guard" in
+loosening", the wait applies. A guardian can also turn it off for the
+child phones from their own phone, which asks for the PIN if one is
+set. You can also switch off "Sitr guard" in
 Android's Accessibility settings, unless the child lock is on.
 
 ## Limits
@@ -87,7 +94,8 @@ Android's Accessibility settings, unless the child lock is on.
 ## The consent dialog, as shown in the app
 
 Turning the switch on shows this dialog. Only "I agree" turns Reels
-blocking on; "No thanks", Back or a tap outside changes nothing. The
+blocking on (or, on a child phone where Sitr guard is already on, a
+guardian's setting from their own phone); "No thanks", Back or a tap outside changes nothing. The
 text is `GUARD_DISCLOSURE` in
 `apps/android/app/src/main/kotlin/com/sitrshield/app/ui/ChildLockScreen.kt`.
 
@@ -95,8 +103,8 @@ text is `GUARD_DISCLOSURE` in
 >
 > Sitr's accessibility service does two separate things. Each works only while it is switched on in Sitr.
 >
-> Reels blocking in Facebook (your choice). While it is on, each time the Facebook app's screen changes, Sitr reads the text and labels on that screen (this can include posts, names and comments) only to check whether it is Reels. If it is, Sitr switches Facebook to its Home tab or presses Back for you. Reel previews in your feed stay visible, and Facebook in a browser is not covered.
+> Reels blocking in Facebook (your choice, or a guardian's on a child phone). While it is on, each time the Facebook app's screen changes, Sitr reads the text and labels on that screen (this can include posts, names and comments) only to check whether it is Reels. If it is, Sitr switches Facebook to its Home tab or presses Back for you. Reel previews in your feed stay visible, and Facebook in a browser is not covered.
 >
-> Child lock (set by a guardian). While a guardian has the lock on, Sitr reads the text and type of the window in front of you when it is Settings, an app installer, the Play Store or a system dialog, to recognise the screens that would switch Sitr off: its app info and other settings pages that show Sitr's name, uninstalling, its VPN and accessibility settings, the VPN disconnect dialog, Developer options, adding users, setting up or opening a private space, the Private DNS dialog and the mobile network reset. It closes them. The lock opens only with the guardian PIN. Sitr filters only this phone's main user: a private space, work profile or other user that already exists is not filtered, so remove it before you lock the phone.
+> Child lock (set by a guardian). While a guardian has the lock on, Sitr reads the text and type of the window in front of you when it is Settings, an app installer, the Play Store, a system dialog or, on Xiaomi phones, the Second space and Dual apps screens, to recognise the screens that would switch Sitr off: its app info and other settings pages that show Sitr's name, uninstalling, its VPN and accessibility settings, the VPN disconnect dialog, Developer options, adding users, setting up or opening a private space, Second space and Dual apps (Xiaomi), the Private DNS dialog and the mobile network reset. It closes them. The lock opens only with the guardian PIN, on this phone or from the guardian's phone. Sitr filters only this phone's main user: a private space, work profile or other user that already exists is not filtered, so remove it before you lock the phone.
 >
 > What is kept: nothing. The text stays in this phone's memory only while that one screen change is checked, then it is thrown away. Nothing is stored, logged or sent anywhere. While Reels blocking is off, Sitr receives nothing from Facebook. Sitr reads no other apps.

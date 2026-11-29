@@ -73,10 +73,12 @@ error, never truncation.
 ## Household state and sync (Sitr Family)
 
 Household settings (shared allow/block lists, category config, guardian
-PIN hash) are one JSON document with a monotonic `rev` counter, merged
+PIN hash and, on Android, the guardian's settings for child phones,
+`policy.child`) are one JSON document with a monotonic `rev` counter, merged
 **last-writer-wins** (rev, then timestamp, then device id) — settings
-edits come only from guardian devices, and any device writes only to add
-itself to the device list or remove itself when it leaves, so conflicts
+edits come only from guardian devices, and any other device writes only to add
+itself to the device list, remove itself when it leaves, or (an Android
+child phone) confirm a lock request, so conflicts
 are rare and a lost edit is re-enterable.
 Vector clocks were deliberately rejected as complexity without a customer.
 Sync is optional, E2E-encrypted, and specified in

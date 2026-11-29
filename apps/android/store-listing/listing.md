@@ -60,8 +60,8 @@ public threat model.
 • Per-site allow and block lists, stored only on your phone
 • Optional guardian PIN so settings can't be loosened casually, and an
   optional wait (5 minutes to 24 hours) before loosening changes
-• Optional Sitr Family household: shares lists across devices, end-to-end
-  encrypted, unreadable to us
+• Optional Sitr Family household: shares lists and the guardian's settings
+  for child phones across devices, end-to-end encrypted, unreadable to us
 • Shows a red "protection inactive" warning if filtering ever stops,
   instead of pretending
 • Optional Reels blocking in the Facebook app: closes the Reels tab and
@@ -168,19 +168,24 @@ child lock").
 | Video link | **Recorded 2026-11-24 for 0.3.0 (versionCode 11, the redesigned screens)**: `assets/video/sitr-accessibility-review.mp4` (gitignored; 2:46, 720 × 1770, no sound, captions burned in; what it shows is listed under "Video for 0.3.0" below; script, step times and captions in `build/review-video/a11y-0.3.0-vc11/`). Upload it unlisted and paste the link. The versionCode 10 and 8 videos are kept as `sitr-accessibility-review-0.3.0-vc10.mp4` and `-vc8.mp4`; they show the screens before the redesign, so do not use them. Older record: `assets/video/sitr-accessibility-review.mp4` (gitignored; re-recorded 2026-11-11 on the `sitr-video` emulator with the 0.2.2 release build, whose disclosure names the Private DNS dialog, private space setup and the other settings pages that show Sitr's name; 1:47, captions burned in. Script, step times and captions are in `build/review-video/a11y-0.2.2/`. Older videos are kept as `sitr-accessibility-review-0.2.1.mp4` and `-0.2.0.mp4`). |
 
 Description wording if asked: "Sitr is a content filter and parental
-control. Its accessibility service has two separate uses, each off until
-the user turns it on in Sitr after a disclosure dialog. (1) Child lock:
+control. Its accessibility service has two separate uses. The service is off until it is turned
+on by hand on the phone, after a disclosure dialog, and each use works
+only while it is switched on in Sitr. (1) Child lock:
 when a guardian turns on the optional child lock (protected by the
-guardian PIN), a fixed, rule-based list of checks closes the screens that
+guardian PIN; the guardian can also turn it on or off from their own
+phone, which asks for the PIN to turn it off), a fixed, rule-based list of checks closes the screens that
 would switch Sitr off on the child's phone: Sitr's App info and other
 settings pages that show Sitr's name, its uninstall prompt, its VPN and
 accessibility settings, the VPN disconnect dialog, Developer options,
-adding users, setting up or opening a private space, the Private DNS
-dialog and the mobile network reset (which would clear always-on VPN). It
+adding users, setting up or opening a private space, Second space and
+Dual apps (Xiaomi), the Private DNS dialog and the mobile network reset
+(which would clear always-on VPN). It
 leaves Android's own recovery tools, safe mode and factory reset, alone.
 For this it reads text, and which window is open, only in Settings, app
-installers, the Play Store and system dialogs. (2) Reels blocking in the
-Facebook app: when the user turns it on, each time the Facebook app's
+installers, the Play Store, system dialogs and, on Xiaomi phones, the
+Second space and Dual apps screens. (2) Reels blocking in the
+Facebook app: when the user turns it on (on a child phone in a
+household the guardian can also set it from their own phone), each time the Facebook app's
 screen changes the service looks up the screen items whose text or label
 contains "Reel" and, if the Reels tab or a full-screen reel is in front,
 switches Facebook to its Home tab or presses Back. Reels shares its network addresses with the
@@ -298,8 +303,17 @@ Same claims as docs/privacy-policy.md and the Chrome data-safety form.
 - Re-checked 2026-11-18 against the opt-in lists (violence, encrypted-DNS
   hosts), the larger blocklist, "Wait before loosening" and the "Report a
   site" links: no answer changes. The lists ship in the app, and their
-  switches and the wait are stored only on the phone; the report links open the browser or mail app and the app
+  switches and the wait are stored only on the phone (since 2026-11-28 a
+  guardian can also set the list switches for child phones, in the
+  encrypted household state: next item); the report links open the browser or mail app and the app
   sends nothing.
+- Re-checked 2026-11-29 against the guardian's settings for child phones
+  (`policy.child`: Strict Search, the media switches, Reels blocking, the
+  optional lists, lock requests, and the device IDs of the phones that
+  confirmed a lock request): no answer changes. It travels only inside
+  the end-to-end-encrypted household blob, which Play's form puts out of
+  scope, like the household lists and the per-device IDs above. Nothing
+  new leaves the phone outside that blob.
 
 ## Review notes (App content → App access / notes)
 

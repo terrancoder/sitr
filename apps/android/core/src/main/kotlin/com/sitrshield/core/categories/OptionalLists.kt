@@ -20,7 +20,7 @@ object OptionalLists {
             "Violent and hateful sites",
             "Blocks a list of gore sites and extremist hate sites. The list is " +
                 "old and incomplete: plenty of such sites are not on it. Off " +
-                "unless you turn it on.",
+                "by default.",
         ),
         Entry(
             "doh",

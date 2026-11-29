@@ -154,7 +154,7 @@ existing one still opens from the apps list) — and
 says so next to the toggle. The guard reads window text and type on the device
 and discards it; the lock is turned on by a guardian, behind a disclosure, and
 stores and sends nothing. The same service has a second, separate use,
-Reels blocking in the Facebook app, which the user turns on (T12); the
+Reels blocking in the Facebook app, which the user turns on, or a guardian for a child phone (T12); the
 child lock never reads Facebook, and Reels blocking reads nothing else. A guardian can also
 request the lock or its opening from a guardian phone (`policy.child`, applied only where the
 guard and always-on VPN are already on); like the PIN record, that request is trusted from any

@@ -256,7 +256,8 @@ private fun BulletLine(icon: Int, text: String, tint: Color, bold: Boolean = fal
 internal const val GUARD_DISCLOSURE =
     "Sitr's accessibility service does two separate things. Each works only " +
         "while it is switched on in Sitr.\n\n" +
-        "Reels blocking in Facebook (your choice). While it is on, each time the " +
+        "Reels blocking in Facebook (your choice, or a guardian's on a child " +
+        "phone). While it is on, each time the " +
         "Facebook app's screen changes, Sitr reads the text and labels on that " +
         "screen (this can include posts, names and comments) only to check " +
         "whether it is Reels. If it is, Sitr switches Facebook to its Home tab " +
@@ -272,7 +273,8 @@ internal const val GUARD_DISCLOSURE =
         "adding users, setting up or opening a private space, Second space and " +
         "Dual apps (Xiaomi), the Private DNS dialog and the mobile network " +
         "reset. It closes them. The lock opens " +
-        "only with the guardian PIN. Sitr filters only this phone's main user: " +
+        "only with the guardian PIN, on this phone or from the guardian's " +
+        "phone. Sitr filters only this phone's main user: " +
         "a private space, work profile or other user that already exists is " +
         "not filtered, so remove it before you lock the phone.\n\n" +
         "What is kept: nothing. The text stays in this phone's memory only while " +
@@ -390,7 +392,12 @@ private fun GuardSetup(ctx: UiCtx, guard: Boolean, alwaysOn: Boolean?) {
         LockRow("1. Always-on VPN", alwaysOn)
         if (alwaysOn != true) {
             Note("So no other VPN app can take Sitr's place. After you tap the button:")
-            GuideStep('a', "In the VPN list, tap the gear next to Sitr.", "Sitr", MockEnd.GEAR)
+            GuideStep(
+                'a',
+                "In the VPN list, tap the gear next to Sitr (on some Xiaomi phones a round arrow).",
+                "Sitr",
+                MockEnd.GEAR,
+            )
             GuideStep('b', "Switch on \"Always-on VPN\".", "Always-on VPN", MockEnd.SWITCH_ON)
             GuideStep(
                 'c',
@@ -421,7 +428,9 @@ private fun GuardSetup(ctx: UiCtx, guard: Boolean, alwaysOn: Boolean?) {
             GuideStep('c', "Switch on \"Use Sitr guard\".", "Use Sitr guard", MockEnd.SWITCH_ON)
             GuideStep(
                 'd',
-                "Tap \"Allow\" when Android asks to confirm.",
+                "Tap \"Allow\" when Android asks to confirm. Some Xiaomi phones show " +
+                    "their own warning instead: wait for its 10-second countdown, tick " +
+                    "the box, then confirm.",
                 "Allow Sitr guard to have full control of your device?",
                 MockEnd.ALLOW,
             )

@@ -48,7 +48,9 @@ import com.sitrshield.app.R
 import com.sitrshield.app.Screen
 import com.sitrshield.app.UiCtx
 import com.sitrshield.app.lock.ChildLock
+import com.sitrshield.core.gate.DelayAction
 import com.sitrshield.core.gate.MutationKind
+import com.sitrshield.core.gate.MutationStep
 import com.sitrshield.core.gate.Pause
 import com.sitrshield.engine.EngineController
 import com.sitrshield.engine.EngineNotification
@@ -107,6 +109,19 @@ fun HomeScreen(ctx: UiCtx) {
         val intent = (context as? Activity)?.intent
         mutableStateOf(intent?.getBooleanExtra(EngineNotification.EXTRA_OPEN_PAUSE, false) == true)
             .also { intent?.removeExtra(EngineNotification.EXTRA_OPEN_PAUSE) }
+    }
+
+    // A pause this phone may not take (child or managed) is refused before
+    // the sheet explains pausing, with the gate's own message. Covers the
+    // Pause button and the notification's "Pause" alike.
+    val pauseRefused = ctx.actions.decide(
+        DelayAction.Kind(Pause.GATED_AS), ctx.actions.delayState().phase,
+    ) is MutationStep.Refused
+    LaunchedEffect(pauseSheet) {
+        if (pauseSheet && pauseRefused) {
+            pauseSheet = false
+            ctx.attempt(Pause.GATED_AS, "Pause protection") {}
+        }
     }
 
     val paused = facts.pausedUntil != 0L
@@ -289,7 +304,7 @@ fun HomeScreen(ctx: UiCtx) {
         }
     }
 
-    if (pauseSheet && protection is Protection.Active) {
+    if (pauseSheet && !pauseRefused && protection is Protection.Active) {
         PauseSheet(ctx, lockdown = facts.lockdown == true) { pauseSheet = false }
     }
 
@@ -369,11 +384,15 @@ fun HomeScreen(ctx: UiCtx) {
     }
 }
 
-/** An elapsedRealtime instant as the time of day it falls on. */
-private fun clockTime(context: android.content.Context, elapsed: Long): String =
-    DateFormat.getTimeFormat(context).format(
-        java.util.Date(System.currentTimeMillis() + (elapsed - SystemClock.elapsedRealtime()))
-    )
+/**
+ * An elapsedRealtime instant as the time of day it falls on, rounded up to
+ * the minute: the format has no seconds, and a shown time earlier than the
+ * real one ("until 10:48" while still paused at 10:48:26) reads as broken.
+ */
+private fun clockTime(context: android.content.Context, elapsed: Long): String {
+    val wall = System.currentTimeMillis() + (elapsed - SystemClock.elapsedRealtime())
+    return DateFormat.getTimeFormat(context).format(java.util.Date((wall + 59_999) / 60_000 * 60_000))
+}
 
 /**
  * "Pause protection": says what a pause does BEFORE the user picks a
