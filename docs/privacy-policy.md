@@ -1,6 +1,6 @@
 # Sitr privacy policy
 
-*Effective: 2026-07-21; updated 2026-11-18. This policy covers the Sitr browser extension
+*Effective: 2026-07-21; updated 2026-11-29. This policy covers the Sitr browser extension
 (Chrome and Safari) and the Sitr apps for iOS, Android, and macOS. This file is the source of the published
 policy; the store listings, the Chrome data-safety form, the Google Play
 Data safety form, the Apple App Privacy labels, in-app text, website, and
@@ -27,8 +27,8 @@ for every user** — so we have no way to see which sites you visit.
 **Sitr Family sync (optional).** If you create or join a household, the
 extension or app contacts exactly one endpoint, which stores a single
 end-to-end-encrypted blob of household *settings* (shared allow/block
-lists, category configuration, the guardian PIN hash — never browsing
-data). Encryption keys are derived on your devices from a secret that is
+lists, category configuration, the guardian PIN hash and, in the Android
+app, the guardian's settings for child phones — never browsing data). Encryption keys are derived on your devices from a secret that is
 never transmitted; the server cannot read the blob, keeps no request logs,
 stores credentials only hashed, and rounds timestamps to the day. The full
 wire protocol and the server's source code are public:
@@ -54,14 +54,37 @@ without Sitr. Sitr sends those lookups without encryption, so Android's automati
 
 **Android child lock (optional).** If a guardian turns on the child lock,
 Sitr's accessibility service reads the text and type of the window in front of you
-when it is Settings, an installer, the Play Store or a system dialog, on
+when it is Settings, an installer, the Play Store, a system dialog or, on
+Xiaomi phones, the Second space and Dual apps screens, on
 the device, to recognise the screens that would switch Sitr off — its
 app info and other settings pages that show Sitr's name, uninstalling, its
 VPN and accessibility settings, the VPN disconnect dialog, Developer
-options, adding users, setting up or opening a private space, the Private DNS dialog
+options, adding users, setting up or opening a private space, Second space
+and Dual apps (Xiaomi), the Private DNS dialog
 and the mobile network reset — and closes them. That text is checked in memory and discarded at once; it is
 never stored, logged or transmitted. The guardian can switch it off at
-any time with the PIN.
+any time with the PIN. A guardian can also turn it on or off for all
+child phones in the household from their own Android phone; turning it
+off there asks for the PIN too.
+
+**Android Reels blocking (optional, off by default).** If you turn on
+"Block Reels in the Facebook app" and agree to Sitr's disclosure, the
+same accessibility service reads the Facebook app's screen each time it
+changes, on the device, only to check whether it is Reels. This text can
+include posts, names and comments. If the Reels tab or a reel opened full
+screen is in front, Sitr switches Facebook to its Home tab or presses
+Back. The text stays in the phone's memory only while that one screen
+change is checked, then it is thrown away. Nothing is stored, logged or
+transmitted, and nothing is reported to anyone: there is no history and
+no counter. While the switch is off, Android sends Sitr nothing from
+Facebook. The accessibility service reads no app other than Facebook and
+the system screens the child lock uses. Reel previews in the feed stay
+visible, and Facebook in a browser is not covered. On a child phone in a
+Sitr Family household, a guardian can also turn Reels blocking on or off
+from their own Android phone; it works only where the accessibility
+service is on, and switching that on in Sitr shows the same disclosure.
+Explainer:
+[reels-blocking-privacy.md](reels-blocking-privacy.md).
 
 **iOS.** Filtering uses Safari content-blocker rules and, when you turn
 them on, Apple's Screen Time framework and Sitr's DNS filter. The content
@@ -98,16 +121,20 @@ labels mirror this policy exactly.
 
 Your settings: which optional categories you disabled, which opt-in lists
 you turned on (such as the violence list), whether you turned on the iOS
-DNS filter, which sites you personally
+DNS filter or Reels blocking (Android), which sites you personally
 allowed or blocked, and — if you use Sitr Family — your household's shared
-lists, its key material, and the guardian PIN (as a salted hash). If you
+lists, its key material, the guardian PIN (as a salted hash) and, in the
+Android app, the guardian's settings for child phones. If you
 turn on "Wait before loosening", Sitr also stores
 the wait you chose and the time of any pending request. These stay in
 your browser's local extension storage — or, in the apps, in the app's
 private local storage — are never uploaded except as the encrypted
 household blob described above, and are deleted when you uninstall the
-extension or app. The opt-in lists, the DNS filter setting and the wait
-setting are not part of that blob: they are never sent to us. On iPhone and
+extension or app. The opt-in lists, the DNS filter setting, the Reels blocking
+setting and the wait setting you choose on a device are not part of that blob:
+they are never sent to us. Only the guardian's settings for child phones in
+the Android app, such as their choice of opt-in lists and Reels blocking,
+travel in the encrypted blob. On iPhone and
 iPad, iOS includes the app's settings (not the household's encryption key)
 in your own device backup, if you make one; the Android app opts out of
 device backups.

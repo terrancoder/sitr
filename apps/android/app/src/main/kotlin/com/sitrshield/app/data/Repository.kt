@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.sitrshield.core.gate.Delay
 import com.sitrshield.core.gate.DelayStamp
 import com.sitrshield.core.gate.PauseRecord
+import com.sitrshield.core.household.ChildPolicy
 import com.sitrshield.core.household.Household
 import com.sitrshield.core.household.HouseholdState
 import com.sitrshield.core.sync.ClaimState
@@ -41,7 +42,11 @@ data class Settings(
     /** Opt-in lists turned on (OptionalLists ids) — none by default;
      *  device-local, never synced. */
     val optionalLists: Set<String> = emptySet(),
-    /** Guard mode armed by a guardian (ChildLock); opened only by the PIN. */
+    /** Reels blocking in the Facebook app (GuardService) — off by default;
+     *  device-local, never synced. */
+    val reelsOff: Boolean = false,
+    /** Guard mode armed by a guardian (ChildLock); opened only by the PIN,
+     *  here or by a PIN-gated unlock request from a guardian phone. */
     val childLock: Boolean = false,
     /** UI appearance: "system" | "light" | "dark" (ui.Appearance). */
     val appearance: String = "system",
@@ -49,6 +54,11 @@ data class Settings(
     val userBlock: List<String> = emptyList(),
     val role: String? = null,
     val household: HouseholdState? = null,
+    /** The last `policy.child` this phone has seen (ChildSync): survives an
+     *  older client's write that dropped it; cleared on leaving. */
+    val childPolicy: ChildPolicy? = null,
+    /** The `lock.at` of the last guardian lock request this phone applied. */
+    val lockAppliedAt: Long = 0,
     val maxSeenRev: Int = 0,
     val entitlementToken: String? = null,
     /** Sitr Family version 2: this device's claim state, including the
@@ -101,6 +111,7 @@ class Repository(context: Context) {
             mediaOff = prefs.getStringSet("mediaOff", emptySet())!! +
                 (if (prefs.getBoolean("xMedia", false)) setOf("x") else emptySet()),
             optionalLists = prefs.getStringSet("optionalLists", emptySet())!!.toSet(),
+            reelsOff = prefs.getBoolean("reelsOff", false),
             childLock = prefs.getBoolean("childLock", false),
             appearance = prefs.getString("appearance", null)
                 ?.takeIf { it in setOf("system", "light", "dark") } ?: "system",
@@ -110,6 +121,10 @@ class Repository(context: Context) {
             userBlock = prefs.getStringSet("userBlock", emptySet())!!.sorted(),
             role = prefs.getString("householdRole", null),
             household = household,
+            childPolicy = prefs.getString("childPolicy", null)?.let {
+                runCatching { ChildPolicy.sanitize(JSONObject(it)) }.getOrNull()
+            },
+            lockAppliedAt = prefs.getLong("lockAppliedAt", 0),
             maxSeenRev = prefs.getInt("syncMaxSeenRev", 0),
             entitlementToken = prefs.getString("entitlementToken", null),
             claims = Entitlement.loadClaimState(prefs.getString("claimState", null)),
@@ -127,6 +142,7 @@ class Repository(context: Context) {
             .putStringSet("mediaOff", next.mediaOff)
             .remove("xMedia")
             .putStringSet("optionalLists", next.optionalLists)
+            .putBoolean("reelsOff", next.reelsOff)
             .putBoolean("childLock", next.childLock)
             .putString("appearance", next.appearance)
             .putStringSet("disabledCategories", next.disabledCategories.toSet())
@@ -137,6 +153,8 @@ class Repository(context: Context) {
                 "householdState",
                 next.household?.let { Household.toJSONObject(it).toString() },
             )
+            .putString("childPolicy", next.childPolicy?.let { ChildPolicy.toJSONObject(it).toString() })
+            .putLong("lockAppliedAt", next.lockAppliedAt)
             .putInt("syncMaxSeenRev", next.maxSeenRev)
             .putString("entitlementToken", next.entitlementToken)
             .putString("claimState", next.claims.toJson().toString())

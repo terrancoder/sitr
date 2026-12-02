@@ -25,6 +25,12 @@ class DomainInputTest {
     }
 
     @Test
+    fun aLongInvalidNameIsEchoedShortened() {
+        val long = "a".repeat(64) + ".com"
+        assertEquals(SitrResult.Err("\"${"a".repeat(40)}…\" is not a valid domain"), DomainInput.normalize(long))
+    }
+
+    @Test
     fun aNameAlreadyListedIsRefusedInAnyCase() {
         assertEquals(SitrResult.Err(DomainInput.DUPLICATE), DomainInput.normalize("Example.COM", listOf("example.com")))
         assertEquals(ok("example.org"), DomainInput.normalize("example.org", listOf("example.com")))

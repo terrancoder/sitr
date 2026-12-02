@@ -10,6 +10,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
+import com.sitrshield.app.HouseholdActions
 import com.sitrshield.app.SitrApp
 import com.sitrshield.core.gate.HouseholdRole
 import com.sitrshield.core.household.Household
@@ -81,6 +82,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
         // this run started: the network round-trip takes seconds, and a
         // result written wholesale would undo anything changed meanwhile.
         var changedMeanwhile = false
+        val actions = HouseholdActions(app)
         app.update { current ->
             // Left the household while we were on the network — this
             // result belongs to a household the device is no longer in.
@@ -98,11 +100,15 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
                     changedMeanwhile = true
                     withClaims.copy(maxSeenRev = maxOf(current.maxSeenRev, outcome.maxSeenRev))
                 }
-                else -> withClaims.copy(
-                    household = outcome.state,
-                    maxSeenRev = outcome.maxSeenRev,
-                    syncStatus = outcome.status,
-                )
+                // The guardian's child settings: adopted, applied on a
+                // child phone, restored or acked — a write syncs again.
+                else -> actions.childStep(
+                    withClaims.copy(
+                        household = outcome.state,
+                        maxSeenRev = outcome.maxSeenRev,
+                        syncStatus = outcome.status,
+                    )
+                ).also { changedMeanwhile = it.household != outcome.state }
             }
         }
         if (changedMeanwhile) kick(applicationContext)

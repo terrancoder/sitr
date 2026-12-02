@@ -48,8 +48,10 @@ fun SettingsScreen(ctx: UiCtx) {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName
     }
     var attributionError by remember { mutableStateOf<String?>(null) }
-    Text("About & privacy", style = MaterialTheme.typography.headlineSmall)
-    Spacer(Modifier.height(8.dp))
+    // Not on the tab bar: reached from Home's header, left by Back.
+    BackLink(onClick = { ctx.navigate(Screen.HOME) })
+    ScreenTitle("About & privacy")
+    Spacer(Modifier.height(14.dp))
     Column {
         Text("Appearance", style = MaterialTheme.typography.titleMedium)
         AppearanceSelector(ctx)
@@ -72,11 +74,14 @@ fun SettingsScreen(ctx: UiCtx) {
                 "end-to-end encrypted settings blob to sync.sitrshield.com — " +
                 "unreadable by the server, tied to no account or email. " +
                 "Without a household, the app makes zero network requests.\n\n" +
-                "The optional child lock uses Android's Accessibility service: " +
-                "while a guardian has it on, Sitr reads the text of Settings, " +
+                "Sitr's accessibility service has two optional uses. While a " +
+                "guardian has the child lock on, Sitr reads the text of Settings, " +
                 "installer, Play Store and system windows on this device to " +
-                "close the screens that would switch it off. That text is " +
-                "discarded at once; nothing is stored or sent.",
+                "close the screens that would switch it off. While " +
+                "Reels blocking is on, Sitr reads the Facebook app's screen each " +
+                "time it changes, only to check whether it is Reels. That text " +
+                "is thrown away at once; nothing is stored, logged or sent. " +
+                "Sitr reads no other apps.",
             style = MaterialTheme.typography.bodyMedium,
         )
         TextButton(onClick = {
@@ -88,13 +93,14 @@ fun SettingsScreen(ctx: UiCtx) {
         Text("Staying protected", style = MaterialTheme.typography.titleMedium)
         Text(
             "For protection that survives reboots, enable Always-on VPN for " +
-                "Sitr in system Settings → Network → VPN. Leave \"Block " +
+                "Sitr in system Settings → VPN (on some phones under Network & " +
+                "internet). Leave \"Block " +
                 "connections without VPN\" OFF — Sitr's tunnel carries only " +
                 "DNS, so that setting would block everything else.\n\n" +
                 "Honestly stated: without the child lock, a determined user " +
                 "can uninstall Sitr or turn the VPN off, and the guardian PIN " +
                 "is friction, not security. On a child's phone in Sitr Family, " +
-                "the child lock (Home → Child lock) keeps protection on until " +
+                "the child lock (the Child lock tab) keeps protection on until " +
                 "the guardian PIN opens it. Keep the pairing code as secret as " +
                 "the PIN: whoever has it is a member of the household and can " +
                 "change it.",
@@ -278,7 +284,7 @@ private fun DelaySection(ctx: UiCtx) {
         Text(
             "Settings are locked by your organization.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.secondary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
     Text(
@@ -309,10 +315,17 @@ fun LicenceScreen(ctx: UiCtx) {
     val context = LocalContext.current
     val notice = remember {
         runCatching { context.assets.open("NOTICE.txt").use { it.readBytes().decodeToString() } }
+            // Hard-wrapped markdown: rejoin wrapped lines (not list items or
+            // headings) and drop the markup for reading. The asset stays verbatim.
+            .map {
+                it.replace(Regex("(?<=\\S)\n(?=[^\n\\-#=])"), " ")
+                    .replace(Regex("(?m)^#+ |\\*\\*|`"), "")
+            }
             .getOrElse { "The licence notice is missing from this build." }
     }
-    Text("Licence and credits", style = MaterialTheme.typography.headlineSmall)
-    Spacer(Modifier.height(8.dp))
+    BackLink(onClick = { ctx.navigate(Screen.SETTINGS) })
+    ScreenTitle("Licence and credits")
+    Spacer(Modifier.height(14.dp))
     Text(notice, style = MaterialTheme.typography.bodySmall)
     Spacer(Modifier.height(16.dp))
     TextButton(onClick = { ctx.navigate(Screen.SETTINGS) }) { Text("Back") }

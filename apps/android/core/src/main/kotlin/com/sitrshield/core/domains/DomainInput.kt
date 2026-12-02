@@ -52,7 +52,9 @@ object DomainInput {
             return SitrResult.Err(IP_REFUSAL)
         }
         if (!isValidDomain(s)) {
-            return SitrResult.Err("\"${input.trim()}\" is not a valid domain")
+            // Echo at most 40 characters: a 267-character name filled six lines.
+            val shown = input.trim().let { if (it.length > 40) it.take(40) + "…" else it }
+            return SitrResult.Err("\"$shown\" is not a valid domain")
         }
         if (s in existing) return SitrResult.Err(DUPLICATE)
         return SitrResult.Ok(s)

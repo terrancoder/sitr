@@ -102,7 +102,7 @@ object EngineNotification {
         builder(context, CHANNEL_ID, R.drawable.ic_stat_locked)
             .setOnlyAlertOnce(true)
             .setContentTitle("Sitr — protection active")
-            .setContentText("Filtering on this device. Nothing leaves it.")
+            .setContentText("Browse clean. Stay private.")
             .setColor(GREEN)
             .setColorized(true) // honoured: this one belongs to the foreground service
             .setOngoing(true)
@@ -132,7 +132,8 @@ object EngineNotification {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val until = android.text.format.DateFormat.getTimeFormat(context)
-            .format(java.util.Date(endsAtWall))
+            // Rounded up to the minute, like Home: never earlier than the real end.
+            .format(java.util.Date((endsAtWall + 59_999) / 60_000 * 60_000))
         return builder(context, CHANNEL_ID, R.drawable.ic_stat_unlocked)
             .setOnlyAlertOnce(true)
             .setContentTitle("Sitr — paused until $until")
