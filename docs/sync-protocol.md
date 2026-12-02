@@ -321,7 +321,7 @@ only IP-derived state is an in-memory create-rate limiter cleared hourly.
 
 ## Entitlement (Sitr Family subscription)
 
-Version 2 (subscriptions with renewal and expiry) is specified in §Entitlement version 2 (planned) below; it is not yet in effect.
+Version 2 (subscriptions with renewal and expiry) is specified in §Entitlement version 2 below. The live servers run it since 28 November 2026; the version 1 rules in this section still apply to version 1 tokens until the cut-over (§Transition and cut-over).
 
 Creating a household on the official server requires a subscription; a
 server with no `SITR_ENTITLEMENT_PUBKEY` configured (the default —
@@ -341,8 +341,9 @@ the operator opts in.
 
 Because the check runs only on creation, only clients that create
 households handle tokens. The extension and the Android app accept a
-pasted token for household creation. The iOS app is join-only and never
-handles tokens: joining an existing household needs none. A joining device
+pasted token for household creation. The iOS app gets its tokens from
+the claim service after an in-app purchase (§Entitlement version 2,
+§What each client must do); joining an existing household needs none. A joining device
 never creates a household: when its first pull answers 404 it writes
 nothing, reports that no household exists for the code yet, and tries
 again at its next sync, so a mistyped code with a valid checksum creates
@@ -358,8 +359,9 @@ website, never by any client; every client's endpoint inventory is
 unchanged ([data-flow.md](data-flow.md)). What the billing provider knows: that a purchase happened
 (name/email/payment, as any merchant of record). What it can never learn:
 household ids, keys, settings, devices, or browsing — the token is minted
-by us, not them. The claim process has not been deployed in production
-so far; buyers' tokens were minted by hand.
+by us, not them. The claim process runs in production on the claim host
+(claim.sitrshield.com) since 25 November 2026, and the website's welcome
+page claims through it; tokens of earlier buyers were minted by hand.
 
 **Renewal (future).** Re-claim is designed but not built. The claim
 endpoint would answer a different question — "is the subscription behind
@@ -371,14 +373,17 @@ Ops: `server/sync/dist/mint.js --keygen` generates the keypair;
 `--plan family` mints tokens manually for support cases (`--days`
 defaults to 7; more than 7 needs `--old-style-token`).
 
-## Entitlement version 2 (planned)
+## Entitlement version 2
 
-> **NOT YET IN EFFECT.** Written 20 November 2026. It is built on the
-> development branch and is in no released client; the live sync server
-> runs version 1. The claim service was deployed on 25 November 2026
-> (hostname claim.sitrshield.com, waiting for its DNS records; Apple
-> sandbox receipts accepted; Polar not yet configured). Until it ships, the
-> section above describes the live system.
+> **Servers live; clients not yet released.** Written 20 November 2026,
+> status 2 December 2026. The claim service runs at claim.sitrshield.com
+> since 25 November 2026 (Polar configured; Apple sandbox purchases
+> accepted until after App Review), and the live sync server runs version
+> 2 since 28 November 2026. This is step 1 of §Transition and cut-over.
+> No released client carries the claim client yet: the published Android
+> and extension builds accept only `sitr-ent-v1.` tokens, and the iOS app
+> that buys in the app is not yet released. No real purchase, on the
+> website or in Apple's sandbox, has gone through the live servers yet.
 > The owner's decisions behind it are in
 > `docs/entitlement-v2-proposal-2026-11-20.md`.
 

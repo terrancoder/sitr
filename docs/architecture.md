@@ -86,7 +86,7 @@ Sync is optional, E2E-encrypted, and specified in
 network requests at all. Planned, not yet released: Family becomes a
 subscription, and a device that holds a subscription code also calls a
 separate claim service ([sync-protocol.md](sync-protocol.md)
-§Entitlement version 2 (planned)). Managed (enterprise) policy arrives via the
+§Entitlement version 2)). Managed (enterprise) policy arrives via the
 browser's own `chrome.storage.managed` and is never fetched by us — see
 [institutions/deployment.md](institutions/deployment.md).
 

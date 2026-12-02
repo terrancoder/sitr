@@ -1,10 +1,7 @@
 # App Store screenshot plan — Sitr for iPhone and iPad
 
-*Captured 2026-11-18/19: see "Captured set" at the end. **Every file in
-`screenshots/` is stale** (marked 2 December 2026) and must be retaken
-for 0.4.0, at the sizes below. That set shows
-the screens as they were before 25 November 2026: the
-app now has a tab bar (Home, Filters, Lists, Family, Screen Time), no
+*Retaken 2 December 2026 from the 0.4.0 code: see "Captured set" at the
+end. The app has a tab bar (Home, Filters, Lists, Family, Screen Time), no
 Gambling or Dating switches, and a purchase card on the Family tab. The
 shot list below describes the current screens. Rules
 (Udocs/store-review-risk-register.md, "Screenshots show real UI states
@@ -53,8 +50,9 @@ same shots, in the same order, on both devices. Portrait on both.
   2.3.7). The "Create a household" card shows the subscription's prices,
   so it is not captured; shot 6 uses the guardian member view instead.
 - Never capture the "Debug builds only" → "Diagnostics" section of the
-  DNS filter screen; it is not in a Release build. Capture from a Release
-  build so it does not appear.
+  DNS filter screen; it is not in a Release build. The Family shots need a
+  household on local servers, which only a Debug build accepts, so the set
+  is captured from a Debug build with no debug-only screen in view.
 
 ## Shot list
 
@@ -66,13 +64,16 @@ same shots, in the same order, on both devices. Portrait on both.
 | 4 | Lists tab (`ListsView`, "Allow & block lists") | One or two example domains in "Always block these sites", the "Report a site" card visible below | Your own allow and block lists. Report a wrong block. |
 | 5 | About & privacy, "Wait before loosening" card (`SettingsAboutView`) | Wait set to 30 minutes, a request running: status "Ready in 24:13." (any value; it counts down live) | Make loosening wait 5 minutes to 24 hours |
 | 6 | Family tab, guardian device in a household (`HouseholdView`) | The member view (no price on screen, guideline 2.3.7): card "Guardian device", "2/20 devices enrolled (fair use).", last sync OK, "Show pairing code" NOT tapped, the guardian PIN card saying a PIN is set | Share lists across your family's devices, end-to-end encrypted |
-| 6b | Family tab, guardian device, the "Child phones" section (new in 0.4.0) | Strict Search on, one "images and video off" site on, the optional lists visible; no pairing code on screen | Set Strict Search and filters for your children's devices |
+| 6b | Family tab, guardian device, the "Child phones" section (new in 0.4.0) | The filters card: "Strict Search" on, then the five "Images and video off on …" switches (X, Reddit, Tumblr, Pinterest, Imgur) with one of them on, then "Block Reels in the Facebook app", "Violent and hateful sites" and "Block encrypted-DNS bypass"; below it the "Lock child phones" card. No pairing code on screen. Framing: see the note below the table | Set Strict Search and filters for your children's devices |
 | 7 | About & privacy (`SettingsAboutView`) | Scrolled so "Privacy" and "Honest limits on iOS" are both visible | No account. No analytics. No ads. |
 
 The "Create a household" purchase card is not captured: it shows prices.
-Check the 6b caption against the section's real title and switches in
-the submitted build (the section was still being built on 2 December
-2026).
+
+**Shot 6b.** No note in the section names another platform (reworded
+2 December 2026). The five media sites' names (X, Reddit, Tumblr,
+Pinterest, Imgur) and "Facebook" in "Block Reels in the Facebook app" are
+on screen, as the site names are in shot 3. On iPhone the "Lock child
+phones" card is below the frame; the iPad frame shows it.
 
 
 **Shot 1 and the Screen Time card.** Home always shows a "Screen Time
@@ -104,41 +105,29 @@ limit): drop 7 first.
 - Every caption is a claim: it must match listing.md and the screen.
 - No shot shows another platform's name, a price or purchase link (not
   even the in-app purchase card), a pairing code, or a real person's
-  data. In 6b, the Android-only requests (Reels blocking, the child lock)
-  name no platform on screen only if the build words them that way;
-  crop or scroll so they are out of view if they do.
+  data.
 - iPad shots are taken on the iPad simulator, not stretched from iPhone.
 
 ## Captured set
 
-**Stale: all of these files show earlier screens and earlier sizes (no
-1206 × 2622 set exists yet). Retake before upload; do not upload them.**
+Retaken 2 December 2026 from the 0.4.0 code (Debug build on the simulator,
+local servers, status bar 9:41). PNG, no alpha channel. Each folder holds
+the same eight files: 1, 2, 3, 4, 5, 6, 6b, 7.
 
-Files in `screenshots/iphone-6.9/` (1320 × 2868) and `screenshots/ipad-13/`
-(2064 × 2752), PNG, no alpha channel. All from a Release build on the
-simulator except iPhone 2b (real phone, above). Both 2d frames on both
-devices and iPad 7 were retaken on 2026-11-20 and show the current text:
-"Why iOS says VPN" now says iOS lists the filter under VPN in Settings
-and shows a VPN badge in Control Center (2d frames retaken again for
-this), and the "up to a few seconds" network-change limit. Since
-2026-11-20 the limits also name about two seconds per re-read of the
-network's DNS server, so both `02d-dns-filter-disclosure-limits.png`
-frames and iPad 7 show the earlier limits text; every other file
-matched the app as it was on 2026-11-20. Since 25 November 2026 none
-matches the current screens (see the note at the top).
+| Folder | Size | Simulator | Needed |
+|---|---|---|---|
+| `screenshots/iphone-6.3/` | 1206 × 2622 | iPhone 17 Pro | required |
+| `screenshots/ipad-13/` | 2064 × 2752 | iPad Pro 13-inch (M5) | required |
+| `screenshots/iphone-6.9/` | 1320 × 2868 | iPhone 17 Pro Max | optional |
 
-- iPhone: 11 files. Upload set (10, App Store Connect's limit): 1, 2, 2b,
-  2d (two frames: `02d-dns-filter-disclosure.png`,
-  `02d-dns-filter-disclosure-limits.png`), 3, 4, 5, 6, 7.
-  `02e-dns-filter-off.png` (DNS filter screen, off) is captured but not in
-  the upload set.
-- iPad: 10 files: 1, 2, 2d (two frames), 2e, 3, 4, 5, 6, 7. No 2b (no iPad
-  device) and no 2c.
-- Not taken: 2c (above); [ST] shot 8 (Family Controls does not run on the
-  simulator; adding it means dropping one, 7 first).
-- Differences from the table: 6 is the **join** screen (no household was
-  joined on the live server); 3 shows the Social media rows with
-  third-party names (X, Reddit, Tumblr, Pinterest; the iPad also Imgur,
-  Facebook, Instagram, TikTok), which cannot be scrolled out of view;
-  on iPhone, 7 shows all of "Privacy" but only the start of "Honest limits
-  on iOS".
+- Not taken: 2b and 2c (the DNS filter runs only on a real device); 2d
+  and 2e (DNS filter disclosure and off state; they can be taken on the
+  simulator if wanted); [ST] shot 8 (Family Controls does not run on the
+  simulator).
+- Differences from the table: 6 is the guardian member view on the device
+  that bought the subscription, and shows "Household runs until" with a
+  date one day ahead (a simulator purchase lasts a day) and "Manage
+  subscription", no price; 3 and 6b show third-party site names, which
+  cannot be scrolled out of view; on iPhone, 7 shows "Privacy" only, the
+  iPad frame also "Honest limits on iOS"; on iPhone, 1 has the DNS filter
+  and Screen Time cards partly under the tab bar.

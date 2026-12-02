@@ -94,8 +94,8 @@ day-rounded. Remaining operator powers — refusing service, deleting blobs,
 serving stale blobs — are freshness attacks only: clients detect stale
 blobs via rev monotonicity and refuse to apply them, and a device that
 never syncs again keeps filtering forever. Devices without a household
-contact no server at all. Entitlement version 2 (planned, not yet
-released) adds a second server, the claim service: see T15.
+contact no server at all. Entitlement version 2 (servers live since
+28 November 2026; no released client uses it yet) adds a second server, the claim service: see T15.
 
 ### T7: Guardian PIN bypass (Family)
 The guardian PIN is **friction, not security**. It is a salted PBKDF2 hash
@@ -672,11 +672,10 @@ allow entry opens the adult, gambling or dating list, in real Safari and
 in the DNS filter on a phone (it passes unit tests and simulator tests
 only). We make no claim for these cases until they are tested.
 
-### T15: The Family entitlement and the claim service (planned, not yet in effect)
+### T15: The Family entitlement and the claim service (servers live; in no released client)
 Written 20 November 2026 for entitlement version 2
-([sync-protocol.md](sync-protocol.md) §Entitlement version 2 (planned)).
-It is built on the development branch and is in no released client;
-the live sync server runs version 1. State on 25 November 2026: the claim service was deployed that day (a Railway service; its hostname, claim.sitrshield.com, waits for its DNS records; it accepts Apple sandbox receipts; Polar is not yet configured on it). The live sync server still runs the older code, which accepts only version 1 tokens, so an in-app purchase cannot yet create a household in production. The iOS in-app
+([sync-protocol.md](sync-protocol.md) §Entitlement version 2).
+It is in no released client yet. State on 2 December 2026: the claim service runs at claim.sitrshield.com since 25 November (Polar configured; Apple sandbox receipts accepted until App Review is over), and the sync server runs the version 2 code since 28 November. No real purchase, on the website or in Apple's sandbox, has gone through the live servers yet. The iOS in-app
 purchase has been tested only on the simulator against local test
 servers, not against Apple's sandbox or the live servers. Not yet tested
 on a device: real iCloud Keychain behaviour between two Apple devices on

@@ -472,7 +472,7 @@ struct HouseholdView: View {
     @State private var confirmLeave = false
 
     static let refreshCaption =
-        "Use this when a device is gone (lost, sold, Sitr removed) but still takes a place. The list empties; every device still in the household adds itself back at its next sync: within about 30 minutes on Android, or when Sitr is opened on an iPhone or iPad. Nothing is removed from any device."
+        "Use this when a device is gone (lost, sold, Sitr removed) but still takes a place. The list empties; every device still in the household adds itself back at its next sync: within about 30 minutes, or on an iPhone or iPad when Sitr is next opened. Nothing is removed from any device."
 
     static let waitingForFirstSync =
         "Waiting for the first sync with your household. Connect to the internet and tap "
@@ -605,15 +605,15 @@ struct HouseholdView: View {
                 // The order, spelled out: the PIN prompt asks for the OLD PIN.
                 Note(
                     hasPin
-                        ? "1. Type the new PIN below and tap Change PIN.\n2. Sitr asks for your current (old) PIN to confirm.\n3. The new PIN then works on every household device once they sync."
-                        : "Type a PIN below and tap Set PIN. It then works on every household device once they sync."
+                        ? "1. Type the new PIN (4–32 characters) below and tap Change PIN.\n2. Sitr asks for your current (old) PIN to confirm.\n3. The new PIN then works on every household device once they sync."
+                        : "Type a PIN (4–32 characters) below and tap Set PIN. It then works on every household device once they sync."
                 )
                 HStack(spacing: 8) {
                     // Readable on purpose (Android: the same): there is no
                     // "repeat PIN" field, so a typo nobody saw would lock the
                     // guardian out. Autocorrection off keeps it out of the
                     // keyboard's suggestions.
-                    TextField(hasPin ? "New PIN (4–32 characters)" : "PIN (4–32 characters)", text: $newPin)
+                    TextField(hasPin ? "New PIN" : "PIN", text: $newPin)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .sitrField()
@@ -725,7 +725,7 @@ struct HouseholdView: View {
                     get: { policy.reelsOff },
                     set: { on in set(on, "Turn off Reels blocking on child phones") { $0.reelsOff = on } }))
             Note(
-                "Reels blocking works on an Android child phone where Sitr guard (Child lock, step 2) is on. It does nothing on an iPhone or iPad."
+                "Reels blocking works on a child phone where Sitr guard (Child lock, step 2) is on. An iPhone or iPad has no Sitr guard, so it does nothing there."
             )
             .padding(.bottom, 6)
             ForEach(lists, id: \.0) { key, title in
@@ -764,9 +764,9 @@ struct HouseholdView: View {
     }
 
     static let childPhonesNote =
-        "These settings replace the filter settings on every child phone in this household. Anything you leave off here is turned off on the child phones too, even if it was switched on there. A change reaches a child phone at its next sync: within about 30 minutes on Android, when Sitr is next opened on an iPhone or iPad, or at once with \"Sync now\" on that phone."
+        "These settings replace the filter settings on every child phone in this household. Anything you leave off here is turned off on the child phones too, even if it was switched on there. A change reaches a child phone at its next sync: within about 30 minutes, on an iPhone or iPad when Sitr is next opened, or at once with \"Sync now\" on that phone."
     static let lockNote =
-        "The lock works on Android child phones. It needs steps 1 and 2 of Child lock (always-on VPN and Sitr guard) done once on the child's phone; until then that phone waits and then locks by itself. An iPhone or iPad cannot be locked by Sitr: use the Screen Time tab on it. This device sees only what was asked and how many phones confirmed it, not whether a phone is locked now."
+        "The lock works on child phones that have Sitr's Child lock. It needs steps 1 and 2 of Child lock (always-on VPN and Sitr guard) done once on the child's phone; until then that phone waits and then locks by itself. An iPhone or iPad cannot be locked by Sitr: use the Screen Time tab on it. This device sees only what was asked and how many phones confirmed it, not whether a phone is locked now."
 
     static func lockStatus(_ policy: ChildPolicy) -> String {
         guard let lock = policy.lock else { return "Not requested" }

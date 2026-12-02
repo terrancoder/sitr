@@ -90,7 +90,7 @@ c. Choose "Guardian" (not "Child device"), then tap Join. The app syncs straight
 The PIN belongs to the household; the test household has one: [FILL: test guardian PIN].
 a. Filters tab → Social media → turn on "Images and video off on Reddit" (no PIN: tightening never asks). Turn it off again: a PIN sheet appears; enter the PIN and the change is made. A wrong PIN is refused, and repeated wrong PINs lock the sheet for a growing time.
 b. Family tab → Pairing → "Show pairing code" also asks for the PIN.
-c. Family tab → "Change the guardian PIN": type a new PIN and tap Change PIN; it asks for the current PIN first.
+c. Family tab → "Change the guardian PIN": type a new PIN (4–32 characters) in the "New PIN" field and tap Change PIN; Sitr then asks for the current PIN to confirm. The new PIN works on every household device once they sync.
 
 6. WAIT BEFORE LOOSENING (takes at least 5 minutes)
 
@@ -143,10 +143,11 @@ The subscription covers all of the user's devices (guideline 3.1.2(a)): it belon
 11. GUARDIAN'S SETTINGS FOR CHILD DEVICES (optional; needs a second device)
 
 A guardian sets Strict Search, the "images and video off" sites and the optional lists for all child devices of the household from the guardian's own device.
-a. On a guardian device of the household (the device from section 10, or one joined as "Guardian" in section 4): Family tab → "Child phones". Turn on Strict Search there.
+a. On a guardian device of the household (the device from section 10, or one joined as "Guardian" in section 4): Family tab → "Child phones". Turn on Strict Search there (no PIN: turning a setting on never asks).
 b. On a second iPhone or iPad: Family tab → "Join a household", enter the same pairing code, choose "Child device", tap Join.
 c. After its first sync (it syncs on joining; "Sync now" repeats it), the second device's Filters tab shows Strict Search on, and turning it off is refused: "This is managed by your guardian." Changes made later in "Child phones" reach the child device at its next sync (when Sitr is opened, or "Sync now").
-The same section also lets the guardian request Reels blocking and the child lock for Android child phones; an iPhone or iPad child device applies only the three filter settings, and Sitr cannot lock an iPhone or iPad.
+The same section also lets the guardian request Reels blocking ("Block Reels in the Facebook app") and the child lock ("Lock child phones") for Android child phones; an iPhone or iPad child device applies only the three filter settings, and Sitr cannot lock an iPhone or iPad. The lock buttons stay disabled until the household has a guardian PIN.
+[DNS] On an iPhone or iPad, "Block encrypted-DNS bypass" from this section works only while that device's DNS filter is on.
 
 [DNS] GUIDELINE 5.4 (VPN API)
 [DNS] 
