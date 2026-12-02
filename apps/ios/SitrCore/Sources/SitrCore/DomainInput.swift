@@ -34,10 +34,10 @@ public enum DomainInput {
         s = s.replacingOccurrences(
             of: "^www\\.", with: "", options: .regularExpression)
         guard isValidDomain(s) else {
-            return .failure(
-                SitrError(
-                    "\"\(input.trimmingCharacters(in: .whitespacesAndNewlines))\" is not a valid domain"
-                ))
+            // Echo at most 40 characters: a 267-character name filled six lines.
+            let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+            let shown = trimmed.count > 40 ? trimmed.prefix(40) + "…" : trimmed
+            return .failure(SitrError("\"\(shown)\" is not a valid domain"))
         }
         return .success(s)
     }

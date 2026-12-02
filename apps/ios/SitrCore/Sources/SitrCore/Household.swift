@@ -30,6 +30,8 @@ public struct HouseholdState: Equatable {
     public var disabledCategories: [String]
     public var pin: PinRecord?
     public var childLockOptions: Bool
+    /// `policy.child`: guardian-set settings for child phones (ChildPolicy).
+    public var child: ChildPolicy?
 
     public init(
         rev: Int,
@@ -40,8 +42,10 @@ public struct HouseholdState: Equatable {
         devices: [String] = [],
         disabledCategories: [String] = [],
         pin: PinRecord? = nil,
-        childLockOptions: Bool = true
+        childLockOptions: Bool = true,
+        child: ChildPolicy? = nil
     ) {
+        self.child = child
         self.rev = rev
         self.updatedAt = updatedAt
         self.updatedBy = updatedBy
@@ -209,7 +213,8 @@ public enum Household {
                 devices: devices,
                 disabledCategories: Categories.sanitizeDisabled(o["disabledCategories"]),
                 pin: sanitizePinRecord(o["pin"]),
-                childLockOptions: childLockOptions
+                childLockOptions: childLockOptions,
+                child: ChildPolicy.sanitize(policy["child"])
             )
         )
     }
@@ -276,6 +281,12 @@ public enum Household {
             "disabledCategories": s.disabledCategories,
             "policy": ["childLockOptions": s.childLockOptions],
         ]
+        // Only when set: an unused feature serializes as before (fixtures).
+        if let child = s.child {
+            o["policy"] = [
+                "childLockOptions": s.childLockOptions, "child": ChildPolicy.toJSONObject(child),
+            ] as [String: Any]
+        }
         if let pin = s.pin {
             o["pin"] = [
                 "v": 1,

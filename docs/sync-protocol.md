@@ -75,7 +75,7 @@ whenever that client writes**. Merging is whole-state last-writer-wins on
 | `disabledCategories` | category ids switched off |
 | `pin` | the guardian PIN record (PBKDF2-SHA256), optional |
 | `policy.childLockOptions` | boolean, default `true` |
-| `policy.child` | guardian-set settings for child phones, optional (below; Android only so far) |
+| `policy.child` | guardian-set settings for child phones, optional (below; Android and iOS) |
 
 A device's role (guardian or child) is chosen on the device when it joins
 and never written to the state. The conformance fixtures
@@ -86,8 +86,8 @@ above except `policy.child`; they do not change for it, and `v` stays 1.
 
 A guardian sets Strict Search, the "images and video off" sites, the
 optional lists, Reels blocking and the child lock for **all** child phones
-of the household from the guardian's own phone. Today only the Android app
-reads and writes it.
+of the household from the guardian's own phone. The Android and iOS apps
+read and write it (iOS by role, below); the extension does not know it yet.
 
 ```
 "policy": {
@@ -110,7 +110,7 @@ reads and writes it.
 | `strictSearch` | boolean | `false` |
 | `mediaOff` | site keys | `[]` |
 | `optionalLists` | optional-list ids (`OptionalLists`) | `[]` |
-| `reelsOff` | boolean: Reels blocking in the Facebook app (Android) | `false` |
+| `reelsOff` | boolean: Reels blocking in the Facebook app (Android child phones only) | `false` |
 | `lock` | `{ "on": boolean, "at": time }`: the latest lock request | absent = never requested |
 | `lockAcks` | object: device id → the `lock.at` that phone has applied | `{}` |
 
@@ -153,8 +153,9 @@ server cannot tell a guardian's write from a child's):
   guardian phone's own "wait before loosening"). No new gate kinds. A lock
   request needs a household PIN, because the PIN is the only way to open
   the lock on the phone.
-- A child-role phone never edits those members. It writes only its own
-  `lockAcks` entry.
+- A child-role phone never edits those members. An Android child phone
+  writes only its own `lockAcks` entry; a child iPhone writes nothing in
+  `child` (below).
 - Neither writes before its first sync (the join placeholder is never
   edited).
 
@@ -162,7 +163,7 @@ server cannot tell a guardian's write from a child's):
 replaces the copy with a synced state's `child` only when that `child` is
 present and its `at` is not older than the copy's (a stale state brought
 back by an older client's write does not roll the copy back). Leaving the
-household clears the copy, and a child phone also forgets the `lock.at` it
+household clears the copy, and an Android child phone also forgets the `lock.at` it
 applied: a phone that leaves and joins again applies the household's last
 lock request once more, so a ready phone joining a household whose last
 request is a lock locks at its first sync (both leaving and joining are
@@ -179,7 +180,8 @@ whole-state race. It never re-fires an old lock request: a child compares
 `lock.at` with what it applied (below), and write-back never invents a
 newer `at`.
 
-**On a child-role phone**:
+**On a child-role phone** (Android; a child iPhone applies only the
+filters, see "`policy.child` on iOS" below):
 
 - Filters: **copied when they change**. When the stored copy is replaced
   and its `strictSearch`, `mediaOff`, `optionalLists` or `reelsOff` differ
@@ -224,8 +226,9 @@ many phones acknowledged it: "confirmed by N" counts the `lockAcks` values
 equal to the current `lock.at`. It never learns whether a phone is locked
 now (a lock opened by hand on the phone is not reported), and it gets no
 confirmation for filter changes. A change reaches a child phone at that
-phone's next sync: within about 30 minutes, or at once with "Sync now" on
-that phone.
+phone's next sync: within about 30 minutes on Android, or at once with
+"Sync now" on that phone. An iPhone syncs when Sitr is opened and when iOS
+grants a background refresh, which is best effort and can be hours apart.
 
 **No write loop.** The Android `SyncClient`, the extension's
 `sync/client.ts` and the iOS client (`SitrCore/SyncClient.swift`) push
@@ -234,10 +237,42 @@ force a write to hand the server a new entitlement token, which is
 occasional. Such an older client therefore drops `child` only when it writes for its own
 reasons (a local edit, enrolment), and each restore or ack is written once.
 
-**Other ports.** The extension and the iOS app do not know `child` yet, so
-every write from them clears it, and a guardian Android phone restores it
-at its next sync. When a port learns the field, it must at least carry
+A `child` write the server refuses (a lapsed household is read-only under
+entitlement version 2: `402 lapsed`) is not retried at once. The write
+stays in the phone's local state and goes out at the next ordinary sync
+round, like any other local edit; a refused write never triggers another
+sync by itself, so a read-only household cannot cause a loop.
+
+**Other ports.** The extension does not know `child` yet, so every write
+from it clears it, and a guardian phone (Android or iOS) restores it at its
+next sync. When a port learns the field, it must at least carry
 `policy.child` through unchanged (sanitized as above) when it writes.
+
+### `policy.child` on iOS
+
+Parity is by role, not by device.
+
+- **A guardian iPhone or iPad** writes everything an Android guardian
+  writes: `at`, `strictSearch`, `mediaOff`, `optionalLists`, `reelsOff`
+  and `lock` requests, with the same rules for `at`, `lock.at`, emptying
+  `lockAcks` on a new lock request and carrying it over otherwise. It does
+  the same guardian write-back after each sync. `reelsOff` and `lock` take
+  effect on Android child phones only.
+- **A child iPhone or iPad** applies `strictSearch`, `mediaOff` and
+  `optionalLists`, copied once when the four filter values (those three
+  and `reelsOff`) change, exactly as on Android: a lock-only change never
+  resets its switches, and a `reelsOff`-only change copies the three
+  again. Unknown `mediaOff` and `optionalLists` keys stay in its copy;
+  only keys the app knows are applied.
+- **A child iPhone ignores `reelsOff` and `lock`**: it can enforce
+  neither. It never writes a `lockAcks` entry, so "confirmed by N" counts
+  only phones that really locked (a household whose child phones are all
+  iPhones stays at 0). It keeps no applied `lock.at`. It carries
+  `reelsOff`, `lock` and `lockAcks` through unchanged in every write it
+  makes for its own reasons, and it never writes `child` back.
+- **Every iPhone** keeps the stored copy with the same rule as Android
+  (replaced only by a present `child` whose `at` is not older); leaving the
+  household clears it. Neither role writes before its first sync.
 
 ## Pairing code
 
@@ -1881,7 +1916,7 @@ in the conformance fixtures at `apps/shared/fixtures/`, generated from the
 reference TypeScript implementation. Native clients must match them
 byte-for-byte.
 
-### `policy.child` (Android unit tests; not in the shared fixtures)
+### `policy.child` (Android and iOS unit tests; not in the shared fixtures)
 
 Sanitizing this `policy`:
 
@@ -1914,7 +1949,7 @@ ack are dropped, a stale ack is kept):
 ```
 
 The guardian phone shows "Lock requested at HH:MM, confirmed by 1
-phone(s)" (only `dev-a` equals `lock.at`). On child phone `dev-b`, which
+phone(s)" (only `dev-a` equals `lock.at`). On Android child phone `dev-b`, which
 last applied `1764310000000`, the request is new: it arms if ready and
 writes `"dev-b": 1764320100000`. On `dev-a` nothing happens.
 
