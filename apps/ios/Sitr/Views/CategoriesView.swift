@@ -124,12 +124,14 @@ struct CategoriesView: View {
     // MARK: - Social media
 
     private var socialSection: some View {
-        let on = Self.mediaSites.filter { model.settings.mediaOff.contains($0.key) }.count
+        let broken = Self.unavailableMedia
+        let on = Self.mediaSites.filter { model.settings.mediaOff.contains($0.key) && !broken.contains($0.key) }.count
         return Group {
             SectionToggle(
                 icon: "eye.slash", title: "Social media",
-                summary: "Images and video off on \(on) of \(Self.mediaSites.count) sites.",
-                isExpanded: $socialOpen)
+                summary: "Images and video off on \(on) of \(Self.mediaSites.count) sites."
+                    + (broken.isEmpty ? "" : " A list is unavailable."),
+                isExpanded: $socialOpen, warning: !broken.isEmpty)
             if socialOpen {
                 SitrCard(padding: EdgeInsets(top: 6, leading: 16, bottom: 16, trailing: 16), spacing: 0) {
                     ForEach(Self.mediaSites.indices, id: \.self) { i in
@@ -137,7 +139,7 @@ struct CategoriesView: View {
                         SwitchRow(
                             "Images and video off on \(site.label)",
                             isOn: .init(
-                                get: { model.settings.mediaOff.contains(site.key) },
+                                get: { model.settings.mediaOff.contains(site.key) && !broken.contains(site.key) },
                                 set: { on in
                                     let set: () -> Void = {
                                         Task {
@@ -152,6 +154,12 @@ struct CategoriesView: View {
                                         attempt(.disableCategory, "Turn on images and video on \(site.label)", set)
                                     }
                                 }))
+                        .disabled(broken.contains(site.key))
+                        if broken.contains(site.key) {
+                            Note(
+                                "Unavailable: this list failed its integrity check, so Sitr will not use it. Reinstalling Sitr restores it.",
+                                color: Theme.alert)
+                        }
                         RowDivider()
                     }
                     // Say what it is: all of a site's media, in Safari (and in
@@ -226,6 +234,11 @@ struct CategoriesView: View {
         ("pinterest", "Pinterest"), ("imgur", "Imgur"),
     ]
 
+    /// Media sites whose <key>-media fragment is missing or fails verification:
+    /// their switch is off and disabled (Android: the same). Checked once.
+    static let unavailableMedia = Set(
+        mediaSites.map(\.key).filter { !BlockerController.fragmentAvailable("\($0)-media") })
+
     /// Opt-in lists the compiler emits for Safari (blocklist/optional/
     /// lists.json) — keys match the bundled <key>.safari.json files. A new
     /// optional list needs only a row here; it is shown only when its
@@ -234,7 +247,7 @@ struct CategoriesView: View {
     static let optionalLists: [(key: String, label: String, note: String)] = [
         (
             "violence", "Violent and hateful sites",
-            "Blocks a list of gore sites and extremist hate sites. The list is old and incomplete: plenty of such sites are not on it. Off unless you turn it on."
+            "Blocks a list of gore sites and extremist hate sites. The list is old and incomplete: plenty of such sites are not on it. Off by default."
         )
     ]
 

@@ -210,6 +210,11 @@ enum PinAttemptsStore {
 }
 
 struct PinSheet: View {
+    /// The PIN change's title: its prompt names the PIN it wants ("Enter the
+    /// guardian PIN" right after typing a new one read as "type it again").
+    /// Keyed by title, not kind: other requests are gated as a PIN change too.
+    static let changePinTitle = "Change the guardian PIN"
+
     let title: String
     /// Returns nil on success, or an error message to display. Async: the
     /// check is a 600,000-iteration hash and runs off the main actor.
@@ -231,7 +236,10 @@ struct PinSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                     .sitrRows()
-                Text("Enter the guardian PIN.")
+                Text(
+                    title == Self.changePinTitle
+                        ? "Enter your current (old) guardian PIN to confirm the change." : "Enter the guardian PIN."
+                )
                     .foregroundStyle(Theme.ink)
                     .sitrRows()
                 SecureField("Guardian PIN", text: $pin)

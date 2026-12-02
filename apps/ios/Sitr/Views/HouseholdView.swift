@@ -2,6 +2,7 @@ import CoreImage.CIFilterBuiltins
 import SitrCore
 import StoreKit
 import SwiftUI
+import UniformTypeIdentifiers
 import VisionKit
 
 /// Sitr Family: join a household by pairing code (or with the key found in
@@ -40,6 +41,7 @@ struct HouseholdView: View {
         .onDisappear {
             hidePairingCode()
             pinUpdated = false
+            roleMissingAt = nil
         }
         .onChange(of: scenePhase) { phase in
             if phase != .active { hidePairingCode() }
@@ -51,7 +53,8 @@ struct HouseholdView: View {
         // A failed join changes nothing here, so a typo stays to be corrected.
         .onChange(of: model.householdIdentity) { _ in
             code = ""
-            asChild = false
+            asChild = nil
+            roleMissingAt = nil
             pinUpdated = false
             revealedCode = nil
         }
@@ -139,7 +142,11 @@ struct HouseholdView: View {
     // MARK: - Not in a household
 
     @State private var code = ""
-    @State private var asChild = false
+    /// No role until one is picked (Android: a Join tapped without looking
+    /// made a child's phone a guardian phone).
+    @State private var asChild: Bool?
+    /// The join button tapped with no role chosen: "join" or "icloud".
+    @State private var roleMissingAt: String?
     @State private var showScanner = false
     @State private var confirmRenewHere = false
     /// Create or Subscribe, held for "Start a new household?" (a copy of
@@ -169,6 +176,7 @@ struct HouseholdView: View {
     static let startHereNote =
         "This subscription renews another household. To start the household on this device, tap Create household again."
     static let keyNotSaved = "Sitr could not save a key on this device. Restart the device and try again."
+    static let chooseRole = "Choose Guardian or Child device first."
     static let creationRunning = "A household is being created on this device. Try again when it has finished."
     static let privacyURL = URL(string: "https://sitrshield.com/privacy")!
     /// Apple's standard licence agreement until Sitr publishes its own terms.
@@ -177,9 +185,9 @@ struct HouseholdView: View {
     @ViewBuilder private var joinSections: some View {
         Text(
             """
-            A household shares its allow/block lists and category settings \
-            across every device, end-to-end encrypted — the sync server \
-            cannot read them.
+            A household shares its allow/block lists, its guardian PIN and the \
+            guardian's settings for child phones across every device, \
+            end-to-end encrypted — the sync server cannot read them.
             """
         )
         .font(.subheadline)
@@ -196,10 +204,11 @@ struct HouseholdView: View {
                 LinkRow("Scan QR code", systemImage: "qrcode.viewfinder") { showScanner = true }
             }
             HStack(spacing: 8) {
-                roleChoice("Guardian", chosen: !asChild) { asChild = false }
-                roleChoice("Child device", chosen: asChild) { asChild = true }
+                roleChoice("Guardian", chosen: asChild == false) { choose(asChild: false) }
+                roleChoice("Child device", chosen: asChild == true) { choose(asChild: true) }
             }
             PrimaryButton("Join") {
+                guard let asChild else { return missingRole("join") }
                 // Held by "wait before loosening": the household's settings
                 // arrive by sync and may be looser than this device's.
                 askingToGiveUp { givingUp in
@@ -209,7 +218,8 @@ struct HouseholdView: View {
                 }
             }
             .disabled(code.isEmpty)
-            if asChild {
+            if roleMissingAt == "join" { Note(Self.chooseRole, color: Theme.alert) }
+            if asChild == true {
                 Note("Joining as a child device clears this device's own \"Always allow\" list.")
             }
             Note("To join, ask the household's guardian for its pairing code.")
@@ -219,12 +229,14 @@ struct HouseholdView: View {
                 CardTitle("Household key in iCloud Keychain")
                 para("A household's key is kept in iCloud Keychain. Your Apple devices can rejoin that household with it.")
                 SecondaryButton("Join this household") {
+                    guard let asChild else { return missingRole("icloud") }
                     askingToGiveUp { givingUp in
                         attemptJoin {
                             Task { await model.joinFromICloudKey(asChild: asChild, givingUpPending: givingUp) }
                         }
                     }
                 }
+                if roleMissingAt == "icloud" { Note(Self.chooseRole, color: Theme.alert) }
                 SecondaryButton("Remove from iCloud Keychain") {
                     removeKept = { Task { await model.removeICloudKey() } }
                     confirmRemoveKept = true
@@ -233,6 +245,17 @@ struct HouseholdView: View {
         }
         subscribeSection
         iCloudSection
+    }
+
+    private func choose(asChild: Bool) {
+        self.asChild = asChild
+        roleMissingAt = nil
+    }
+
+    /// Said in place under the tapped button, and read out by VoiceOver.
+    private func missingRole(_ at: String) {
+        roleMissingAt = at
+        UIAccessibility.post(notification: .announcement, argument: Self.chooseRole)
     }
 
     /// One of the two roles to join as (Android's RoleChoice): the chosen one is tinted and ticked.
@@ -437,10 +460,11 @@ struct HouseholdView: View {
     @State private var newPin = ""
     @State private var savingPin = false
     @State private var pinUpdated = false
+    @State private var codeCopied = false
     @State private var confirmLeave = false
 
     static let refreshCaption =
-        "Clears the household's device list. Each device that still uses this household adds itself again the next time it syncs: within about 30 minutes, or when Sitr is opened on it. Use it to free the places of devices that are gone."
+        "Use this when a device is gone (lost, sold, Sitr removed) but still takes a place. The list empties; every device still in the household adds itself back at its next sync: within about 30 minutes on Android, or when Sitr is opened on an iPhone or iPad. Nothing is removed from any device."
 
     static let waitingForFirstSync =
         "Waiting for the first sync with your household. Connect to the internet and tap "
@@ -539,6 +563,13 @@ struct HouseholdView: View {
                                 .frame(maxWidth: 220)
                                 .accessibilityLabel("Pairing code as a QR code")
                         }
+                        Note(
+                            "The other phone can also scan this QR code: with Sitr on an iPhone or iPad, or with its camera app (then copy the text)."
+                        )
+                        SecondaryButton("Copy code") { copyPairingCode(revealed) }
+                        if codeCopied {
+                            Note(Self.codeCopiedNote)
+                        }
                     }
                     Note(
                         "Anyone with this code IS a member of your household — treat it like a house key.",
@@ -553,18 +584,31 @@ struct HouseholdView: View {
                 }
             }
 
+            let hasPin = household.pin != nil
             SitrCard {
-                CardTitle("Guardian PIN")
+                CardTitle(hasPin ? "Change the guardian PIN" : "Set a guardian PIN")
                 para(
-                    household.pin != nil
+                    hasPin
                         ? "A PIN is set. It gates loosening actions on every household device."
-                        : "No PIN set. A PIN adds friction against casual loosening — it is not a security boundary."
+                        : "No PIN set. A PIN adds friction against casual loosening — on its own it is not a security boundary."
+                )
+                // The order, spelled out: the PIN prompt asks for the OLD PIN.
+                Note(
+                    hasPin
+                        ? "1. Type the new PIN below and tap Change PIN.\n2. Sitr asks for your current (old) PIN to confirm.\n3. The new PIN then works on every household device once they sync."
+                        : "Type a PIN below and tap Set PIN. It then works on every household device once they sync."
                 )
                 HStack(spacing: 8) {
-                    SecureField("New PIN (4–32 chars)", text: $newPin)
+                    // Readable on purpose (Android: the same): there is no
+                    // "repeat PIN" field, so a typo nobody saw would lock the
+                    // guardian out. Autocorrection off keeps it out of the
+                    // keyboard's suggestions.
+                    TextField(hasPin ? "New PIN (4–32 characters)" : "PIN (4–32 characters)", text: $newPin)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
                         .sitrField()
                     Button {
-                        attempt(.changePin, "Change the guardian PIN") {
+                        attempt(.changePin, PinSheet.changePinTitle) {
                             let before = model.settings.household?.pin
                             pinUpdated = false
                             savingPin = true
@@ -578,7 +622,7 @@ struct HouseholdView: View {
                             }
                         }
                     } label: {
-                        Text(savingPin ? "Saving…" : "Set")
+                        Text(savingPin ? "Saving…" : hasPin ? "Change PIN" : "Set PIN")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Theme.paper)
                             .padding(.horizontal, 18)
@@ -587,6 +631,8 @@ struct HouseholdView: View {
                             .contentShape(sitrFieldShape)
                     }
                     .buttonStyle(.plain)
+                    .disabled(newPin.isEmpty)
+                    .opacity(newPin.isEmpty ? 0.5 : 1)
                 }
                 .disabled(savingPin)
                 if pinUpdated { Note("PIN updated.") }
@@ -602,8 +648,8 @@ struct HouseholdView: View {
             SectionLabel("Devices")
             SitrCard {
                 Note(Self.refreshCaption)
-                SecondaryButton("Refresh device list") {
-                    attempt(Gate.refreshDeviceListGatedAs, "Refresh the device list") {
+                SecondaryButton("Reset device list") {
+                    attempt(Gate.refreshDeviceListGatedAs, "Reset the device list") {
                         Task { refreshNote = await model.refreshDeviceList() }
                     }
                 }
@@ -631,6 +677,20 @@ struct HouseholdView: View {
     private func hidePairingCode() {
         revealedCode = nil
         model.newPairingCode = nil
+        codeCopied = false
+    }
+
+    static let codeCopiedNote =
+        "Copied. Paste it on the other phone under Sitr Family → Join a household. The clipboard keeps the code for 10 minutes."
+
+    /// This device only (no Universal Clipboard) and gone after 10 minutes:
+    /// the code IS household membership.
+    private func copyPairingCode(_ code: String) {
+        UIPasteboard.general.setItems(
+            [[UTType.utf8PlainText.identifier: code]],
+            options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(10 * 60)])
+        codeCopied = true
+        UIAccessibility.post(notification: .announcement, argument: Self.codeCopiedNote)
     }
 
     private func qrImage(for text: String) -> UIImage? {

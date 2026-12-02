@@ -15,7 +15,7 @@ struct ListsView: View {
 
     /// What an allow entry can and cannot open; also under the household allow list.
     static let allowExplainer =
-        "An allowed site opens past a media switch or an optional list. It never opens a site on the adult, gambling or dating list."
+        "An allowed site opens past Strict Search, a media switch or an optional list. It never opens a site on the adult, gambling or dating list."
     static let intro =
         "These lists apply on this device only and never leave it. If a site is in both lists, the allow entry wins. "
         + "Household lists are managed on the Family tab. " + allowExplainer

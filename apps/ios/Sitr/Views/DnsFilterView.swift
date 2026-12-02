@@ -91,7 +91,7 @@ enum DnsFilterText {
 
     static let dohTitle = "Block encrypted-DNS bypass"
     static let dohNote =
-        "Some browsers and apps have a \"secure DNS\" setting that sends lookups to an outside encrypted DNS service, which skips the DNS filter. With this on, the DNS filter refuses to look up the addresses of well-known services of that kind, so that setting stops working instead of quietly skipping the filter: pages may then fail to load until it is set back to automatic or off. A connection already open can keep working for some minutes. It cannot stop a service entered as an IP address, or one that is not on the list. Off unless you turn it on; it works only while the DNS filter is on."
+        "Some browsers and apps have a \"secure DNS\" setting that sends lookups to an outside encrypted DNS service, which skips the DNS filter. With this on, the DNS filter refuses to look up the addresses of well-known services of that kind, so that setting stops working instead of quietly skipping the filter: pages may then fail to load until it is set back to automatic or off. A connection already open can keep working for some minutes. It cannot stop a service entered as an IP address, or one that is not on the list. Off by default; it works only while the DNS filter is on."
 
     /// Where Safari-blocker lists also apply: appended to notes that used
     /// to say "Safari only".

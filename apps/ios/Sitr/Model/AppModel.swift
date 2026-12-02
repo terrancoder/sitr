@@ -468,7 +468,7 @@ final class AppModel: ObservableObject {
         await refreshFamily()
     }
 
-    /// "Refresh device list" (guardians, through the gate): this device
+    /// "Reset device list" (guardians, through the gate): this device
     /// alone, as a household change; the others add themselves again as
     /// they sync. Returns what to say afterwards, failure included (a
     /// lapsed household refuses the write: the change stays on this device
@@ -484,7 +484,8 @@ final class AppModel: ObservableObject {
         }
         await runSync()
         let count = settings.household?.devices.count ?? 0
-        let shown = "Devices: \(count)/\(Household.maxHouseholdDevices). It will rise again as the other devices sync."
+        let shown =
+            "The household now lists \(count) \(count == 1 ? "device" : "devices"). The number rises again as its devices sync."
         guard settings.syncStatus.state == .ok else {
             return "The new device list is not on the sync server yet (\(settings.syncStatus.error ?? "no answer")). "
                 + "It stays on this device and is sent at the next successful sync. " + shown
