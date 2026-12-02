@@ -78,16 +78,17 @@ struct SettingsAboutView: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    private static let privacy = """
+    static let privacy = """
         Filtering happens entirely on this device, using Safari's \
         content-blocker engine — which is structurally incapable \
         of seeing your browsing. Sitr transmits no browsing \
-        history, no URLs, no identifiers, no telemetry, no crash \
-        reports — in every tier.
+        history, no URLs, no device or advertising identifiers, no \
+        telemetry, no crash reports — in every tier.
 
         If you use Sitr Family, the app syncs an end-to-end \
         encrypted settings blob with sync.sitrshield.com — \
-        unreadable by the server, tied to no account or email. With \
+        unreadable by the server, kept under a household ID that is \
+        tied to no account or email. With \
         a Sitr Family subscription bought in the app, it also sends \
         Apple's signed purchase record and a secret derived for the \
         household from a random value kept on the device to \
@@ -99,12 +100,12 @@ struct SettingsAboutView: View {
         """
 
     /// True whether the DNS filter is on or off.
-    private static let privacyWithDnsFilter = """
+    static let privacyWithDnsFilter = """
         Filtering happens entirely on this device. In Safari it uses \
         Safari's content-blocker engine, which is structurally \
         incapable of seeing your browsing. Sitr transmits no browsing \
-        history, no URLs, no identifiers, no telemetry, no crash \
-        reports — in every tier.
+        history, no URLs, no device or advertising identifiers, no \
+        telemetry, no crash reports — in every tier.
 
         The optional DNS filter, when you turn it on, sees the names \
         of the sites that apps on this device look up. It decides on \
@@ -113,7 +114,8 @@ struct SettingsAboutView: View {
 
         If you use Sitr Family, the app syncs an end-to-end \
         encrypted settings blob with sync.sitrshield.com — \
-        unreadable by the server, tied to no account or email. With \
+        unreadable by the server, kept under a household ID that is \
+        tied to no account or email. With \
         a Sitr Family subscription bought in the app, it also sends \
         Apple's signed purchase record and a secret derived for the \
         household from a random value kept on the device to \

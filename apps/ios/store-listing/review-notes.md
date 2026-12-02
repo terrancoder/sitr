@@ -90,7 +90,7 @@ c. Choose "Guardian" (not "Child device"), then tap Join. The app syncs straight
 The PIN belongs to the household; the test household has one: [FILL: test guardian PIN].
 a. Filters tab → Social media → turn on "Images and video off on Reddit" (no PIN: tightening never asks). Turn it off again: a PIN sheet appears; enter the PIN and the change is made. A wrong PIN is refused, and repeated wrong PINs lock the sheet for a growing time.
 b. Family tab → Pairing → "Show pairing code" also asks for the PIN.
-c. Family tab → Guardian PIN: type a new PIN and tap Set; it asks for the current PIN first.
+c. Family tab → "Change the guardian PIN": type a new PIN and tap Change PIN; it asks for the current PIN first.
 
 6. WAIT BEFORE LOOSENING (takes at least 5 minutes)
 
@@ -123,8 +123,9 @@ d. Filters tab → turn "Images and video off on Reddit" off. It is refused: "Th
 [DNS] With the DNS filter on, "Turn off the DNS filter" is refused the same way.
 e. To return the device to normal: Family tab → "Leave household" → Leave, then the guardian PIN. The device leaves the household and is removed from its device list. With "Keep the household key in iCloud Keychain" on, the Family tab then shows "Household key in iCloud Keychain": a copy kept for the user's other Apple devices. It does not stop section 10.
 
-[OWNER] Paste section 10 only after a sandbox purchase has created a household on the live servers. On 25 November 2026 it cannot: the live sync server accepts only version 1 tokens, claim.sitrshield.com has no DNS records yet, and the purchase flow has been tested only on the simulator against local test servers. Do not submit the build before then: App Review will try the purchase.
-[OWNER] Turn on the claim service's acceptance of sandbox purchases for the review, and off again afterwards (docs/threat-model.md T15, "Sandbox").
+[OWNER] Paste section 10 only after a sandbox purchase has created a household on the live servers. The servers are ready (claim.sitrshield.com since 25 November 2026, the sync server on version 2 since 28 November 2026), but no real purchase, sandbox or website, has gone through them yet; the purchase flow has been tested only on the simulator against local test servers. Do not submit the build before then: App Review will try the purchase.
+[OWNER] Set the App Store Server Notifications URL (production and Sandbox) in App Store Connect before submitting (docs/sync-protocol.md §Owner's operating rules).
+[OWNER] The claim service accepts sandbox purchases (switch set); turn it off again after the review (docs/threat-model.md T15, "Sandbox").
 [OWNER] Check the two product IDs and the prices against App Store Connect.
 
 10. SITR FAMILY SUBSCRIPTION (in-app purchase; after section 9)
@@ -136,6 +137,16 @@ c. To restore: on a device that is not in a household, Family tab → "Restore P
 d. After leaving a household (Family tab → "Leave household"), "Create household" starts a new household with the same purchase: in the sandbox at once, after the one confirmation above if a household key is kept in iCloud Keychain.
 A purchase made in the sandbox creates a test household: it stays writable for at most about 25 hours unless renewed, and the server deletes it after 7 days.
 A second device that joined as a child device, or whose Apple Account has no Sitr Family purchase, shows "Renewal is due. Waiting for renewal on the guardian device that renews the Family plan…" on the Family tab throughout: it does not claim, so it cannot tell a test household from one whose renewal is due. Filtering and syncing continue. The device that holds the purchase shows no such notice.
+
+The subscription covers all of the user's devices (guideline 3.1.2(a)): it belongs to the household, not to one device. Any number of the user's devices (up to 20) join the household free with its pairing code, on any Apple Account, and get every Sitr Family feature. Only one device renews the household; the user can move that renewal to another device holding the purchase with "Renew on this device" on the Family tab (allowed once in 180 days). Restore Purchases works on every device signed in to the purchasing Apple Account.
+
+11. GUARDIAN'S SETTINGS FOR CHILD DEVICES (optional; needs a second device)
+
+A guardian sets Strict Search, the "images and video off" sites and the optional lists for all child devices of the household from the guardian's own device.
+a. On a guardian device of the household (the device from section 10, or one joined as "Guardian" in section 4): Family tab → "Child phones". Turn on Strict Search there.
+b. On a second iPhone or iPad: Family tab → "Join a household", enter the same pairing code, choose "Child device", tap Join.
+c. After its first sync (it syncs on joining; "Sync now" repeats it), the second device's Filters tab shows Strict Search on, and turning it off is refused: "This is managed by your guardian." Changes made later in "Child phones" reach the child device at its next sync (when Sitr is opened, or "Sync now").
+The same section also lets the guardian request Reels blocking and the child lock for Android child phones; an iPhone or iPad child device applies only the three filter settings, and Sitr cannot lock an iPhone or iPad.
 
 [DNS] GUIDELINE 5.4 (VPN API)
 [DNS] 

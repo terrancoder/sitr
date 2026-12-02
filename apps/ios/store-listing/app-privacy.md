@@ -22,12 +22,12 @@ Checked in the code, not only in the docs:
 |---|---|---|---|
 | Nothing at all | No household joined, and neither Subscribe nor "Create household" tapped (the default). While the device is in no household, the app asks StoreKit for the subscription's products each time it comes to the foreground and when the Family tab opens; that request is Apple's | — | `apps/ios/Sitr/Controllers/SyncScheduler.swift:94` (`guard let secret = Storage.loadRootSecret() else { return settings }`), `:47` (background task does nothing without a household); `docs/data-flow.md:32`; `docs/privacy-policy.md:20-23` |
 | One end-to-end-encrypted household blob, by GET/PUT to `https://sync.sitrshield.com/v1/blob/{householdId}` | Only while the device is in a household: on app open, after each household change, best-effort every ~30 min in the background, and once more when it leaves the household (to remove its own entry from the device list) | Sitr's server stores it but cannot decrypt it; keys are derived on the device from the pairing code, which is never sent | `apps/ios/SitrCore/Sources/SitrCore/SyncClient.swift:78` (the URL), `:116-118` (path), `:120-128` (GET), `:149-176` (PUT); `apps/ios/Sitr/Controllers/SyncScheduler.swift:5-31` (the app's only URLSession), `:66` (30 min); `apps/ios/SitrCore/Sources/SitrCore/Unenroll.swift` (the leave request); `docs/data-flow.md:21-23` |
-| Inside the blob (encrypted): household allow and block lists, disabled categories, the guardian PIN as a salted PBKDF2 hash, a revision number and time, and the random per-device IDs of the household's devices | same | same (ciphertext only) | `apps/ios/SitrCore/Sources/SitrCore/Household.swift:23-32` (fields), `:273-287` (`sealState` encrypts the whole state); `apps/ios/Sitr/Model/AppSettings.swift:39` (device ID is `UUID().uuidString`, generated on the device) |
+| Inside the blob (encrypted): household allow and block lists, disabled categories, the guardian PIN as a salted PBKDF2 hash, a revision number and time, the random per-device IDs of the household's devices, and (from 0.4.0) the guardian's settings for child devices (`policy.child`: Strict Search, "images and video off" sites, optional lists, and requests for Android child phones) | same | same (ciphertext only) | `apps/ios/SitrCore/Sources/SitrCore/Household.swift:23-32` (fields), `:273-287` (`sealState` encrypts the whole state); `apps/ios/Sitr/Model/AppSettings.swift:39` (device ID is `UUID().uuidString`, generated on the device) |
 | Outside the blob, in the request: the household ID (derived from the pairing code) and a derived bearer credential | same | the server, to find and authorise the blob | `SyncClient.swift:126`, `:160`; `apps/ios/SitrCore/Sources/SitrCore/SyncCrypto.swift:7` (three independent HKDF outputs: household ID, credential, key); `docs/data-flow.md:23` |
 | The device's IP address, as with any HTTPS request | same | the server's in-memory rate limiter, cleared hourly; no request logs | `docs/data-flow.md:28-30`; `docs/privacy-policy.md:32-33` |
-| To `https://claim.sitrshield.com/v1/entitlement/claim`: Apple's signed transaction for the Sitr Family subscription, a claim secret derived for the household from a random value kept on the device (32 bytes, the same every month for that household) and two flags (`replace`, `current`); no household ID, no sync credential | At purchase and household creation (before the household exists), then about once a month to renew while the device is in a household; only on a device with a Sitr Family purchase. Since 25 November 2026 (build not yet released) | The claim service, which reads only the fields it checks and stores none of them as sent. It stores a keyed hash of the subscription's ID, a keyed hash of the claim secret and the last month claimed for; for a refunded or revoked purchase, a keyed hash of its transaction ID and its expiry. No name, email or IP address | `apps/ios/SitrCore/Sources/SitrCore/Entitlement.swift:14` (the claim host), `apps/ios/Sitr/Model/Family.swift:106` (same `URLSessionTransport`), `apps/ios/Sitr/Model/AppModel+Family.swift:114`; `docs/data-flow.md` §Planned (not yet in effect) |
-| The Sitr Family token (`X-Sitr-Entitlement`), on the PUT that creates a household and when the token is renewed | same | The sync server checks it and keeps a hash of each used token with its end date, linked to no household | `AppModel+Family.swift:154-158`; `docs/data-flow.md` §Planned |
-| A copy of the household key (with the household ID) and a copy of the random value the claim secret is derived from, to the user's own iCloud Keychain | While "Keep the household key in iCloud Keychain" is on (on by default) | Apple's iCloud Keychain, not Sitr | `apps/ios/Sitr/Views/HouseholdView.swift:247-261`; `docs/data-flow.md` §Planned |
+| To `https://claim.sitrshield.com/v1/entitlement/claim`: Apple's signed transaction for the Sitr Family subscription, a claim secret derived for the household from a random value kept on the device (32 bytes, the same every month for that household) and two flags (`replace`, `current`); no household ID, no sync credential | At purchase and household creation (before the household exists), then about once a month to renew while the device is in a household; only on a device with a Sitr Family purchase. The claim service has done this since 25 November 2026; the app version that sends it (0.4.0) is not yet released | The claim service, which reads only the fields it checks and stores none of them as sent. It stores a keyed hash of the subscription's ID, a keyed hash of the claim secret and the last month claimed for; for a refunded or revoked purchase, a keyed hash of its transaction ID and its expiry. No name, email or IP address | `apps/ios/SitrCore/Sources/SitrCore/Entitlement.swift:14` (the claim host), `apps/ios/Sitr/Model/Family.swift:106` (same `URLSessionTransport`), `apps/ios/Sitr/Model/AppModel+Family.swift:114`; `docs/data-flow.md` §Family subscriptions, entitlement version 2 |
+| The Sitr Family token (`X-Sitr-Entitlement`), on the PUT that creates a household and when the token is renewed | same | The sync server checks it and keeps a hash of each used token with its end date, linked to no household | `AppModel+Family.swift:154-158`; `docs/data-flow.md` §Family subscriptions, entitlement version 2 |
+| A copy of the household key (with the household ID) and a copy of the random value the claim secret is derived from, to the user's own iCloud Keychain | While "Keep the household key in iCloud Keychain" is on (on by default) | Apple's iCloud Keychain, not Sitr | `apps/ios/Sitr/Views/HouseholdView.swift:247-261`; `docs/data-flow.md` §Family subscriptions, entitlement version 2 |
 | "Report a site" links | Only when tapped | They open GitHub in Safari or a draft in Mail; the app sends nothing | `apps/ios/Sitr/Views/ListsView.swift:57-66`, `:112-117`; `docs/data-flow.md:164-168` |
 
 [DNS] Also leaving the device, only while the DNS filter is on: the device's own DNS lookups, forwarded unchanged and unencrypted to the network's own resolver (never to Sitr or a third party), plus the filter's own A/AAAA lookups of the SafeSearch hosts at that resolver. Evidence: `apps/ios/SitrTunnel/PacketTunnelProvider.swift:169-174` (only the two synthetic addresses routed), `:254` (forward), `apps/ios/SitrCore/Sources/SitrCore/Dns/DnsEngine.swift` (`UpstreamResolver`: the network's resolvers only), `Dns/TunnelNet.swift` (`SafeSearchTargets`); `docs/data-flow.md` §iOS DNS filter.
@@ -67,7 +67,7 @@ The facts above, held against each store's own rule:
 | Bearer credential | Only as a SHA-256 hash, to check later requests to the same record | Part of the same household record; no separate Apple data type (judgement, not confirmed) | — | Part of the same record; no separate Play category (judgement) |
 | Write counter and last-write day | Yes (day only) | Record metadata; no data type (judgement) | — | Same |
 | IP address | No: an in-memory rate limiter cleared hourly | Not collected: not retained | — | Not collected: ephemeral |
-| Sitr Family token (`X-Sitr-Entitlement`) | Only as a hash of each used token with its end date, linked to no household (version 2); carries no identity | iOS sends it when it creates or renews a household (since 25 November 2026, build not yet released); see the purchase decision below | — | Android sends it with every PUT while a token is saved (the server checks it only when a request creates a household); not collected (not retained) |
+| Sitr Family token (`X-Sitr-Entitlement`) | Only as a hash of each used token with its end date, linked to no household (version 2); carries no identity | iOS sends it when it creates or renews a household (from 0.4.0, not yet released); see the purchase decision below | — | Android sends it with every PUT while a token is saved (the server checks it only when a request creates a household); not collected (not retained) |
 | DNS lookups (DNS filter, Android VPN) | No: they go to the network's own resolver, never to us | Not collected | — | Not collected |
 | Device with no household | Nothing is sent to our server until Subscribe or "Create household" is tapped on iOS (then the claim, in the table above) | — | — | — |
 
@@ -76,7 +76,7 @@ same fields: `SyncClient.swift` and Android `SyncClient.kt`, GET and PUT
 with the household ID in the path and the bearer credential in the
 `Authorization` header). The one difference: Android can create a
 household, and sends the Sitr Family token with every PUT while one is
-saved. Since 25 November 2026 the iOS app (not yet released) also creates
+saved. From version 0.4.0 (not yet released) the iOS app also creates
 households, after a Sitr Family purchase in the app, and sends the token
 too. The purchase adds Purchase History (the decision below).
 
@@ -100,12 +100,12 @@ tie it to other data (`docs/privacy-policy.md:146-148`,
 History**, App Functionality, not linked to the user's identity, not used
 for tracking.
 
-Since 25 November 2026 the app sells Sitr Family in the app (not yet
-released). For each subscription that renews, the claim service stores a
+From version 0.4.0 (not yet released) the app sells Sitr Family in the
+app; the claim service has been live since 25 November 2026. For each subscription that renews, the claim service stores a
 keyed hash of the subscription's ID (the marker), a keyed hash of the
 device's claim secret (the binder) and the last month it claimed for;
 for a refunded or revoked purchase, a keyed hash of the transaction ID and
-its expiry (`docs/data-flow.md` §Planned, `docs/threat-model.md` T15).
+its expiry (`docs/data-flow.md` §Family subscriptions, entitlement version 2, `docs/threat-model.md` T15).
 It stores no name, email, product or price.
 
 The reason: the marker and the month still record that a given
@@ -179,14 +179,13 @@ network code. Only the app sends the sync requests
    Purchase History decision of 25 November 2026: decide whether Play's
    form needs a matching answer before the subscription build ships.
 3. **Privacy policy.** `docs/privacy-policy.md` says the store answers
-   "mirror this policy exactly". With these answers it is true in
-   substance (the policy describes the one encrypted blob; the household
-   ID it is kept under is in `docs/sync-protocol.md`). The policy does
-   not name the household ID as an identifier in one sentence. Not
-   changed; the owner has not asked for it. The policy does not yet
-   describe the claim service's purchase record, which the label now
-   declares (Purchase History, 25 November 2026); it needs that before
-   the subscription build ships.
+   "mirror this policy exactly". Since 2 December 2026 (repo text,
+   awaiting the owner's approval and publication) it names the household
+   ID the blob is kept under, says the label declares it as a User ID and
+   the claim service's record as Purchase History (neither linked nor
+   tracking), and describes the purchase in the section "Buying Sitr
+   Family". **Owner:** approve and publish it at
+   https://sitrshield.com/privacy before the subscription build ships.
 
 ### Not collected
 
@@ -226,11 +225,20 @@ Connect**, especially whether "Parental Controls" is asked and how).
 | Capabilities → User-Generated Content | **No** — household lists are shared only among the household's own devices, encrypted, and are never shown to other users | `docs/privacy-policy.md:27-33` |
 | Capabilities → Messaging and Chat | **No** | — |
 | Capabilities → Advertising | **No** | `docs/privacy-policy.md:41-43` |
+| Capabilities → Social Media | **No** — no social network, profiles or feeds | — |
+| Capabilities → Social Media Disabled for Users Under 13 | **No** (not applicable: there is no social media feature) | — |
+| Capabilities → Shared Location | **No** — the app never reads or shares location | `docs/privacy-policy.md` §Children ("no location tracking") |
 | Mature themes (profanity or crude humour, horror or fear, alcohol/tobacco/drugs) | **None** | — |
-| Medical or wellness | **None** | — |
+| Mature themes → Dating and Relationships | **None** — blocking dating sites is not a dating feature; the app shows no dating content | `CategoriesView.swift` (labels only) |
+| Medical or Treatment Information | **None** | — |
+| Health or Wellness Topics | **None** | — |
 | Sexuality or nudity | **None** — the app blocks such sites and shows no such content; list entries are never displayed | `CategoriesView.swift:41-54` (labels only) |
 | Violence (cartoon, realistic, graphic) | **None** — the opt-in list is labelled "Violent and hateful sites"; no such content is shown | `CategoriesView.swift:239-244` |
+| Violence → Guns or Other Weapons | **None** | — |
 | Chance-based activities (gambling, simulated gambling, contests, loot boxes) | **None** — the app blocks gambling sites | `CategoriesView.swift:41-54` |
+
+Shared Location and Dating and Relationships are new questions that
+must be answered in App Store Connect by 12 January 2027.
 
 These answers compute the lowest rating. **Decided by the owner on 19
 November 2026:** accept the calculated rating; no higher rating is chosen
@@ -296,5 +304,5 @@ credits): `apps/ios/Sitr/Views/SettingsAboutView.swift:83-88`, `:103-108`.
 | Contains ads | **No** | `docs/privacy-policy.md:41-43`, `:123-125` |
 | Price | **Free** (decided by the owner on 19 November 2026); Sitr Family is an in-app subscription, below | — |
 | Availability (territories) | **All territories except China mainland** (owner's decision): untick China mainland in Pricing and Availability. Reason: the DNS filter uses the VPN API, and guideline 5.4 requires a licence for VPN apps in territories that demand one; the review notes state the app is not offered there | review-notes.md §GUIDELINE 5.4 |
-| In-app purchases | **Two auto-renewable subscriptions**, Sitr Family monthly (`com.sitrshield.sitr.family.month`) and yearly (`com.sitrshield.sitr.family.year`), at €6.99 a month and €59 a year at Apple's nearest price points (prices confirmed by the owner on 25 November 2026). **Owner:** create both in App Store Connect with their review information and submit them with the version; do not submit before an in-app purchase can create a household in production (on 25 November 2026 it cannot: the live sync server accepts only version 1 tokens) | `apps/ios/SitrCore/Sources/SitrCore/Entitlement.swift:19-20`; `apps/ios/Sitr/Views/HouseholdView.swift:187-221` |
+| In-app purchases | **Two auto-renewable subscriptions**, Sitr Family monthly (`com.sitrshield.sitr.family.month`) and yearly (`com.sitrshield.sitr.family.year`), at €6.99 a month and €59 a year at Apple's nearest price points (prices confirmed by the owner on 25 November 2026). **Owner:** create both in App Store Connect with their review information and submit them with the version; do not submit before a sandbox purchase has created a household on the live servers (the servers are ready since 28 November 2026, but no real purchase has gone through them yet), and set the App Store Server Notifications URL first | `apps/ios/SitrCore/Sources/SitrCore/Entitlement.swift:19-20`; `apps/ios/Sitr/Views/HouseholdView.swift:187-221` |
 | Devices | iPhone and iPad, iOS 16 or later | `apps/ios/Configs/Shared.xcconfig:5`, `:7` |

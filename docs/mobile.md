@@ -18,8 +18,8 @@ The apps are new clients of the existing system, not a new system.
   The one platform-specific list is the encrypted-DNS hosts list, used
   only by the DNS filters (Android, and iOS when its DNS filter is on).
 - The sync protocol ([sync-protocol.md](sync-protocol.md)). iOS and
-  Android are additional clients of the same single endpoint; nothing on
-  the wire changes. (Planned: a second host for claims; see below.)
+  Android are additional clients of the same single sync endpoint;
+  nothing on the wire changes. A second host serves claims (see below).
 - Gate semantics: the layer ladder (the adult list first, which no allow
   entry opens — on Android and iOS also the gambling and dating lists,
   with no switch to turn them off; then managed > household > device user
@@ -50,15 +50,16 @@ tunnel; Android has a local DNS-only `VpnService`. Summaries below.
 
 Households work over the unchanged protocol. The server checks
 entitlement tokens only on household *creation*, and joining needs none.
-iOS joins with a pairing code and, on the development branch, also sells
-Sitr Family in the app and creates households (below; not yet released).
+iOS joins with a pairing code and, from version 0.4.0, also sells
+Sitr Family in the app and creates households (below; 0.4.0 is not yet
+released).
 Android has a neutral "paste your
 Sitr Family token" field for household creation — no purchase links, no
 steering. QR codes (displayed on both platforms; scanned on iOS via
 `DataScannerViewController`, Android scanning deferred) are a presentation
 of the existing pairing code, not a protocol change.
 
-**Planned (entitlement version 2, not yet released).** On the
+**Entitlement version 2 (servers live; clients not yet released).** On the
 development branch the same Android field also takes a subscription code
 bought on the website (a version 1 token until the cut-over); the app
 claims a token from `claim.sitrshield.com` before creating the household
@@ -69,8 +70,14 @@ app and is no longer join-only: an auto-renewing subscription, monthly
 or yearly, with Restore Purchases and links to the privacy policy and the
 terms of use on the purchase card. The purchase, claim, household
 creation, pairing code, join, renewal, restore and lapse pass automated
-tests on the simulator against local test servers; they have not been
-tried against Apple's sandbox or the live servers. State on 25 November 2026: the claim service was deployed that day (a Railway service; its hostname, claim.sitrshield.com, waits for its DNS records; it accepts Apple sandbox receipts; Polar is not yet configured on it). The live sync server still runs the older code, which accepts only version 1 tokens, so an in-app purchase cannot yet create a household in production.
+tests on the simulator against local test servers; they have not yet been
+tried with a real purchase, in Apple's sandbox or on the website, against
+the live servers. State on 2 December 2026: the claim service has run at
+claim.sitrshield.com since 25 November 2026 (Apple receipts are checked
+there, sandbox receipts accepted; website purchases are claimed there
+too), and the sync server has run the version 2 code since 28 November
+2026. The App Store Server Notifications URL is not yet set in App Store
+Connect, so refund notices do not reach the claim service yet.
 A subscriber who leaves their household and creates a new one with the
 same subscription does so through the rebind, once in 180 days; in
 Apple's sandbox (App Review, TestFlight) the new household is created at
@@ -80,7 +87,7 @@ a kept key no longer stops a new household. Not yet tested on a device:
 iCloud Keychain between two Apple devices, and the production rebind
 through the app's screens ([threat-model.md](threat-model.md) T15).
 Rules: [sync-protocol.md](sync-protocol.md)
-§Entitlement version 2 (planned).
+§Entitlement version 2.
 
 Both apps are MPL-2.0 source (the blocklist data is CC BY-SA 4.0). The
 Android app is free on Google Play. What a user can actually verify is
@@ -169,8 +176,16 @@ system resolver.
   stored before this rule stay stored and have no effect on these lists.
   Joining a household as a child device clears that device's own allow
   list.
+- Guardian-set child settings (0.4.0, `policy.child` in
+  [sync-protocol.md](sync-protocol.md)): on a guardian device, the Family
+  tab's "Child phones" section sets Strict Search, the "images and video
+  off" sites and the optional lists for all child devices of the
+  household; from an iPhone or iPad the guardian can also request Reels
+  blocking and the child lock for Android child phones. A child iPhone or
+  iPad applies the three filter settings after a sync; Sitr cannot lock
+  an iPhone or iPad.
 - Strict Search (off by default, device-local, never in the household
-  blob; Filters tab, "Search results") blocks the hosts in
+  blob except as the guardian's child setting above; Filters tab, "Search results") blocks the hosts in
   `strict-search-hosts.json`: the result-image servers of search engines
   that offer no SafeSearch (Brave Search, Startpage, Mojeek, Yandex;
   Mojeek serves its pages from the same host, so it is blocked

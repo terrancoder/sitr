@@ -11,12 +11,15 @@ subscription through Apple: no text here, or anywhere in the app, may
 name another place to buy it (guideline 3.1.1). Apple rejects mentions of
 other platforms in the listing, so none appear.*
 
-*`[OWNER]` Do not submit this text until an in-app purchase can create a
-household in production. On 25 November 2026 it cannot: the live sync
-server still accepts only version 1 tokens, and claim.sitrshield.com is
-waiting for its DNS records. The purchase flow has passed automated tests
-on the simulator against local test servers only, not against Apple's
-sandbox or the live servers. Delete this note when that is done.*
+*`[OWNER]` Do not submit this text until a sandbox purchase has created a
+household on the live servers. The servers are ready: claim.sitrshield.com
+has run since 25 November 2026 (sandbox receipts accepted) and the sync
+server has run the version 2 code since 28 November 2026. But no real
+purchase, in Apple's sandbox or on the website, has yet gone through
+them; the purchase flow has passed automated tests on the simulator
+against local test servers only. Also set the App Store Server
+Notifications URL in App Store Connect first (refund notices). Delete
+this note when that is done.*
 
 *`[OWNER]` Two description claims are not yet tested on a device: the
 Strict Search line, and "no allow entry opens them" for the adult,
@@ -90,12 +93,13 @@ WHAT IT DOES
 [ST] • Optional Screen Time filter: Apple's adult web filter in other browsers too, plus the first 40 sites on your block lists. On a Family Sharing child's device, turning it off needs a parent's approval.
 • Optional "Wait before loosening": a loosening change waits 5 minutes to 24 hours before it can be made.
 • Sitr Family (subscription): a household shares allow and block lists and a guardian PIN, end-to-end encrypted so our server cannot read them. Devices join with a pairing code. On a child's device loosening is refused (leaving needs the PIN); on a guardian's device it asks for the PIN if one is set.
-• If Safari filtering fails, Home turns red with the reason and the fix.
+• A guardian sets Strict Search, image and video switches and optional lists for all child devices.
+• If Safari filtering fails, Home turns red and says why.
 • "Report a site" opens a public GitHub form or your mail app; Sitr sends nothing.
 [DNS] 
 [DNS] OPTIONAL DNS FILTER (OFF BY DEFAULT)
 [DNS] 
-[DNS] It filters other apps with the same lists and settings. It is a local VPN that sees only DNS lookups; it decides on the device and logs or stores no names. It enforces SafeSearch on Google, Bing and DuckDuckGo, and Restricted Mode on YouTube; other lookups go, unencrypted, to your network's DNS server, never to Sitr. iOS lists it under VPN in Settings and shows a VPN badge in Control Center. If it stops, Home turns red.
+[DNS] It filters other apps with the same lists and settings. It is a local VPN that sees only DNS lookups; it decides on the device and logs or stores no names. It enforces SafeSearch on Google, Bing and DuckDuckGo, and Restricted Mode on YouTube; other lookups go, unencrypted, to your network's DNS server, never to Sitr. iOS lists it under VPN in Settings and shows a VPN badge. If it stops, Home turns red.
 
 WHAT IT DOESN'T DO
 
@@ -107,7 +111,7 @@ HONEST LIMITS
 [DNS] • Without the DNS filter, Sitr's lists apply only in Safari (and pages apps open through it).
 [NO-DNS] • Other browsers and apps are not filtered by Sitr's lists.
 [ST] • In other browsers, the Screen Time filter applies Apple's adult filter, not Sitr's category lists.
-[DNS] • The DNS filter, and with it SafeSearch, works only while on, and not for apps with their own encrypted DNS. Lookups go unfiltered for about half a second per network change (a few seconds on a network slow to give its DNS server) and up to about two seconds each time it rereads that server.
+[DNS] • The DNS filter, and with it SafeSearch, works only while on, and not for apps with their own encrypted DNS. Lookups go unfiltered for up to a few seconds at each network change, and up to about two seconds each time it rereads the network's DNS server.
 [DNS] • iOS allows one VPN at a time: another VPN app switches the DNS filter off.
 [NO-DNS] • SafeSearch is not enforced on iOS: no supported iOS API can force it for every app.
 • Anyone with the device passcode can switch Sitr off in Settings or delete the app. A parent's Screen Time restrictions can stop deletion; Sitr itself cannot.
@@ -179,14 +183,14 @@ privacy).*
 
 The texts in this folder were rewritten on 25 November 2026 for the build
 that sells Sitr Family in the app (docs/sync-protocol.md §Entitlement
-version 2 (planned)). That version is not published, and an in-app
-purchase cannot yet create a household in production (the `[OWNER]` note
-at the top). Still open:
+version 2), and updated on 2 December 2026 for version 0.4.0 (the
+guardian's settings for child devices). That version is not published,
+and no real purchase has yet created a household on the live servers
+(the `[OWNER]` note at the top). Still open:
 
-- app-privacy.md: the App Privacy answer for the purchase (Purchases →
-  Purchase History or not) is a question for the owner, and the
-  privacy-policy section on buying Sitr Family
-  (docs/entitlement-v2-privacy-text-draft.md) is not yet in the published
-  policy, though the purchase card links to that policy.
+- The privacy policy's section "Buying Sitr Family" was added to
+  docs/privacy-policy.md on 2 December 2026; it needs the owner's
+  approval and must be published at https://sitrshield.com/privacy before
+  submission, because the purchase card links to that policy.
 - screenshots.md: the captured set shows the earlier screens and must be
   retaken.

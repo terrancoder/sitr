@@ -1,7 +1,9 @@
 # App Store screenshot plan — Sitr for iPhone and iPad
 
-*Captured 2026-11-18/19: see "Captured set" at the end. That set shows
-the screens as they were before 25 November 2026 and must be retaken: the
+*Captured 2026-11-18/19: see "Captured set" at the end. **Every file in
+`screenshots/` is stale** (marked 2 December 2026) and must be retaken
+for 0.4.0, at the sizes below. That set shows
+the screens as they were before 25 November 2026: the
 app now has a tab bar (Home, Filters, Lists, Family, Screen Time), no
 Gambling or Dating switches, and a purchase card on the Family tab. The
 shot list below describes the current screens. Rules
@@ -18,7 +20,8 @@ Screen Time entitlement.*
 
 | Display | Simulator | Portrait pixels | Required |
 |---|---|---|---|
-| iPhone 6.9-inch | iPhone 16 Pro Max (or newer Pro Max) | 1320 × 2868 (1290 × 2796 also accepted) | yes, up to 10 shots |
+| iPhone with Dynamic Island, medium display (6.3-inch) | iPhone 16 Pro / iPhone 17 Pro (or newer Pro) | 1206 × 2622 (1179 × 2556 also accepted) | **yes**: Apple requires at least one iPhone set at this size; up to 10 shots |
+| iPhone 6.9-inch | iPhone 16 Pro Max (or newer Pro Max) | 1320 × 2868 (1290 × 2796 also accepted) | optional |
 | iPad 13-inch | iPad Pro 13-inch (M4) | 2064 × 2752 (2048 × 2732 also accepted) | yes, because the app runs on iPad (`TARGETED_DEVICE_FAMILY = 1,2`, apps/ios/Configs/Shared.xcconfig:7). No shot 2b on iPad: there is no iPad device, and the simulator cannot run the DNS filter |
 
 Pixel sizes and counts are from Apple's screenshot specifications as
@@ -46,11 +49,9 @@ same shots, in the same order, on both devices. Portrait on both.
   pairing code, and names no other platform
   (apps/ios/Sitr/Views/HouseholdView.swift:137). Never with a real code
   typed in.
-- The "Create a household" card shows the subscription's prices as the
-  App Store gives them to the build. Capture it only with the real App
-  Store Connect products (a sandbox account), not the local StoreKit test
-  file, so the prices shown are the real ones, and only once the products
-  exist in App Store Connect.
+- Never capture a price: screenshots may not show prices (guideline
+  2.3.7). The "Create a household" card shows the subscription's prices,
+  so it is not captured; shot 6 uses the guardian member view instead.
 - Never capture the "Debug builds only" → "Diagnostics" section of the
   DNS filter screen; it is not in a Release build. Capture from a Release
   build so it does not appear.
@@ -64,13 +65,14 @@ same shots, in the same order, on both devices. Portrait on both.
 | 3 | Filters tab (`CategoriesView`, title "Filter categories") | The "Always on" card (adult, gambling and dating; no allow entry opens them); "Search results" closed, reading "Strict Search is off."; "Social media" open with its switches off | About 100,000 sites blocked. Adult, gambling and dating are always on. |
 | 4 | Lists tab (`ListsView`, "Allow & block lists") | One or two example domains in "Always block these sites", the "Report a site" card visible below | Your own allow and block lists. Report a wrong block. |
 | 5 | About & privacy, "Wait before loosening" card (`SettingsAboutView`) | Wait set to 30 minutes, a request running: status "Ready in 24:13." (any value; it counts down live) | Make loosening wait 5 minutes to 24 hours |
-| 6 | Family tab, not in a household (`HouseholdView`) | "Join a household" card with no code typed, and the "Create a household" card: both subscriptions with price, name, "Renews automatically every month until cancelled." / "every year", Subscribe, "Restore Purchases", and the privacy policy and terms of use links | Share lists across your family's devices, end-to-end encrypted |
+| 6 | Family tab, guardian device in a household (`HouseholdView`) | The member view (no price on screen, guideline 2.3.7): card "Guardian device", "2/20 devices enrolled (fair use).", last sync OK, "Show pairing code" NOT tapped, the guardian PIN card saying a PIN is set | Share lists across your family's devices, end-to-end encrypted |
+| 6b | Family tab, guardian device, the "Child phones" section (new in 0.4.0) | Strict Search on, one "images and video off" site on, the optional lists visible; no pairing code on screen | Set Strict Search and filters for your children's devices |
 | 7 | About & privacy (`SettingsAboutView`) | Scrolled so "Privacy" and "Honest limits on iOS" are both visible | No account. No analytics. No ads. |
 
-Alternative for 6, if the purchase card cannot yet be captured with real
-prices: the member view of a guardian device (card "Guardian device",
-"2/20 devices enrolled (fair use).", last sync OK, "Show pairing code"
-NOT tapped, "Guardian PIN" card saying "A PIN is set…").
+The "Create a household" purchase card is not captured: it shows prices.
+Check the 6b caption against the section's real title and switches in
+the submitted build (the section was still being built on 2 December
+2026).
 
 
 **Shot 1 and the Screen Time card.** Home always shows a "Screen Time
@@ -93,19 +95,24 @@ the Sitr app screens in this file.
 [DNS] Shot 2d (optional): the DNS filter disclosure ("What it does", "What it sees", "Where lookups go", "Why iOS says VPN", "Limits") before "Turn on". Caption: "What it sees and where lookups go, before you turn it on".
 [DNS] Check every caption against what the screen actually says in the submitted build.
 
-Order: 1 to 7 tells the story without Screen Time or the DNS filter.
+Order: 1 to 7 (with 6b) tells the story without Screen Time or the DNS filter.
 If both extras ship, keep the set at 10 or fewer (App Store Connect's
 limit): drop 7 first.
 
 ## Check before upload
 
 - Every caption is a claim: it must match listing.md and the screen.
-- No shot shows another platform's name, a price or purchase link other
-  than the in-app purchase card in shot 6 (with the App Store's own
-  prices), a pairing code, or a real person's data.
+- No shot shows another platform's name, a price or purchase link (not
+  even the in-app purchase card), a pairing code, or a real person's
+  data. In 6b, the Android-only requests (Reels blocking, the child lock)
+  name no platform on screen only if the build words them that way;
+  crop or scroll so they are out of view if they do.
 - iPad shots are taken on the iPad simulator, not stretched from iPhone.
 
 ## Captured set
+
+**Stale: all of these files show earlier screens and earlier sizes (no
+1206 × 2622 set exists yet). Retake before upload; do not upload them.**
 
 Files in `screenshots/iphone-6.9/` (1320 × 2868) and `screenshots/ipad-13/`
 (2064 × 2752), PNG, no alpha channel. All from a Release build on the

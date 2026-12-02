@@ -3,4 +3,6 @@
 PRODUCT_BUNDLE_IDENTIFIER = com.sitrshield.sitr.blocker
 CODE_SIGN_ENTITLEMENTS = SitrBlocker/SitrBlocker.entitlements
 INFOPLIST_FILE = SitrBlocker/Info.plist
+// The name Safari's Extensions settings list (the review notes say "Sitr").
+INFOPLIST_KEY_CFBundleDisplayName = Sitr
 SKIP_INSTALL = YES

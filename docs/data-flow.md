@@ -14,8 +14,9 @@ filters (Android, and iOS when the user turns it on): they pass the
 device's own DNS lookups on to the network's resolvers and look up
 SafeSearch hosts there (sections below).
 
-**Sitr Family sync (opt-in, only when a household exists): exactly one
-endpoint.** Full protocol: [sync-protocol.md](sync-protocol.md); server
+**Sitr Family sync (opt-in, only when a household exists): one sync
+endpoint.** A subscriber's device also contacts the claim service, a
+second host (§Family subscriptions, entitlement version 2, below). Full protocol: [sync-protocol.md](sync-protocol.md); server
 source: [`server/sync/`](../server/sync/).
 
 | Endpoint | Method | Request contains | Response | Frequency |
@@ -38,27 +39,31 @@ identity** (see [sync-protocol.md](sync-protocol.md) §Entitlement; the
 billing provider never sees household ids or keys, and the server
 verifies tokens offline).
 
-**Client platforms.** The table above is complete for all three clients:
-the extension, the iOS app, and the Android app talk to the **same single
-sync endpoint**, and it is the only endpoint any of them has. Each client
-codebase has exactly one HTTP call site — extension:
+**Client platforms.** The table above is complete for sync on all three
+clients: the extension, the iOS app, and the Android app talk to the
+**same single sync endpoint**; the only other endpoint any of them has is
+the claim service (§Family subscriptions, entitlement version 2). Each client
+codebase has exactly one HTTP call site, with a second base URL used only
+for the claim — extension:
 `extension/src/lib/sync/client.ts`; iOS: the `URLSessionTransport` in
 `apps/ios/Sitr/Controllers/SyncScheduler.swift` (SitrCore's `SyncClient`
 holds only the protocol logic and a transport protocol, no networking);
 Android: `SyncHttp.kt`. All three send only GET and PUT, and none
-deletes the server blob; iOS is join-only. When a device leaves a
+deletes the server blob. When a device leaves a
 household it sends one more PUT of the household's state without its
 own entry, so the other devices stop listing it (if the server cannot be
 reached, its place stays taken; Android tries up to four times over
 about 15 seconds). A device that joined but never received
 the household sends nothing, neither on leaving nor when the server has
-no household for its code. A guardian's "Refresh device list" is
+no household for its code. A guardian's "Reset device list" (in the
+extension, "Refresh device list") is
 an ordinary PUT that sets the list to that device alone; every device
 still in use adds itself again at its next sync. The Safari build for macOS
 runs the extension codebase inside Safari — same file, same single call site, a new runtime
 host rather than a new call site (the macOS host app itself has no
 network code at all). A device with no household configured contacts no
-Sitr server on any platform. The DNS filters (Android, and iOS when
+Sitr server on any platform, except the claim service when the user
+starts a household with a Sitr Family subscription. The DNS filters (Android, and iOS when
 turned on) relay the device's own DNS lookups to the network's resolvers
 and look up SafeSearch hosts at those same resolvers (next sections);
 they contact nothing else.
@@ -226,35 +231,32 @@ user**, checksum-verified before applying. The same promise covers the
 apps: today their blocklists ship inside the store-reviewed binaries and
 update only through store releases.
 
-### Planned (not yet in effect): Family subscriptions, entitlement version 2
+### Family subscriptions, entitlement version 2
 
-> **NOT YET IN EFFECT** (written 20 November 2026). It is built on the
-> development branch and is in no released client; the live sync server
-> runs version 1, which accepts only version 1 tokens. The claim service
-> was deployed on 25 November 2026 (its hostname, claim.sitrshield.com,
-> waits for its DNS records; it accepts Apple sandbox receipts; Polar is
-> not yet configured on it), so an in-app purchase cannot yet create a
-> household in production. Everything above
-> describes what is live. Full rules:
-> [sync-protocol.md](sync-protocol.md) §Entitlement version 2 (planned).
+> In effect on the servers: the claim service has run at
+> claim.sitrshield.com since 25 November 2026 (Apple receipts are checked
+> there, Apple sandbox receipts accepted; website purchases are claimed
+> there too), and the sync server has run the version 2 code since
+> 28 November 2026. No real purchase, on the website or in Apple's
+> sandbox, has yet gone through it end to end. Apple's refund notices
+> (the notifications row below) do not arrive yet: their URL is not yet
+> set in App Store Connect. The iOS app that sells the
+> subscription (0.4.0) is not yet released. Full rules:
+> [sync-protocol.md](sync-protocol.md) §Entitlement version 2.
 
-When version 2 ships, these flows are added. Three sentences above then
-stop being true and will be rewritten: Family sync is no longer "exactly
-one endpoint" (the claim service is a second host,
-`claim.sitrshield.com`, a separate service with its own storage; the
-sync host never receives a claim request), the claim is no longer called
-only by the website, and the iOS app is no longer join-only. Each client
-keeps one HTTP call site, with a second base URL used only for the
-claim. The extension asks for the claim host as an optional permission
+The claim service is a second host, `claim.sitrshield.com`, a separate
+service with its own storage; the sync host never receives a claim
+request. Each client keeps one HTTP call site, with a second base URL
+used only for the claim. The extension asks for the claim host as an optional permission
 when the user enters a subscription code; the apps need no permission.
 A network observer, or the DNS resolver, can see that a device contacts
 the claim host: in practice, that it is the device that renews a
 subscription, or tries to. After a device receives a new token, its next
 sync writes the household even when nothing changed, so the token reaches
-the sync server: one more `PUT` of the same kind as above. Until version 2
-ships, the deployed sync server sends no end date; clients then treat the
-household as a version 1 household (sync-protocol.md §What each client
-must do).
+the sync server: one more `PUT` of the same kind as above. A sync server
+that sends no end date (open mode, or a legacy household before a cut-over
+date is set) makes clients treat the household as a version 1 household
+(sync-protocol.md §What each client must do).
 
 | From → to | Endpoint | Request contains | Response | Frequency |
 |---|---|---|---|---|
@@ -315,7 +317,7 @@ What the sync server adds:
 - responses tell a household's devices its end date
   (`X-Sitr-Entitlement-Expires`).
 
-Planned local items, with the same retention rules as the table below:
+Local items for Sitr Family subscriptions, with the same retention rules as the table below:
 
 | Item | Where | Contains | Retention |
 |---|---|---|---|
@@ -334,12 +336,12 @@ Planned local items, with the same retention rules as the table below:
 | Protection status | `storage.local` | `active` / `inactive` + missing ruleset ids | overwritten on every check |
 | Category preferences | `storage.local` | which optional categories are disabled | until changed by the user |
 | Media filtering mode | `storage.local` | `off` / `greylist` / `allowlist` — the T12 image+media layer | until changed by the user |
-| Opt-in lists | `storage.local` (`enabledOptionalLists`) | which off-by-default lists the user turned on (`sitr_violence`; the Android app and the iOS DNS filter also have the encrypted-DNS hosts list). The iOS app also stores its Strict Search switch (`strictSearch`). Device-local; on an Android child phone, replaced by the guardian's choice from the household blob (`policy.child`) when the guardian changes it | until changed by the user |
+| Opt-in lists | `storage.local` (`enabledOptionalLists`) | which off-by-default lists the user turned on (`sitr_violence`; the Android app and the iOS DNS filter also have the encrypted-DNS hosts list). The iOS app also stores its Strict Search switch (`strictSearch`). Device-local; on a child phone or child iPhone or iPad, replaced by the guardian's choice from the household blob (`policy.child`) when the guardian changes it (on iOS, the optional lists and Strict Search) | until changed by the user |
 | Reels blocking (Android) | app-private preferences (`reelsOff`) | boolean: whether "Block Reels in the Facebook app" is on. Device-local; on a child phone, replaced by the guardian's choice from the household blob (`policy.child`) when the guardian changes it | until changed by the user |
 | Wait before loosening | `storage.local` (`loosenDelayMinutes`, `loosenDelayRequest`) | the chosen wait (0, 5, 30, 60, 360 or 1440 minutes) and the time of a pending request — in the apps, a reading of two clocks. Device-local: never in the household blob. All three platforms | until changed or the request ends |
 | Per-site allow/deny | DNR dynamic rules | domains the user chose | until removed by the user |
 | Image allowlist | DNR dynamic rules | sites whose images stay visible in allowlist-only mode | until removed by the user |
-| Household state | `storage.local` + DNR dynamic rules | shared allow/block lists, category config, guardian PIN hash; on Android also the guardian's settings for child phones and lock requests with the device ids that confirmed them (`policy.child`), and each phone's last copy of them | until the device leaves the household |
+| Household state | `storage.local` + DNR dynamic rules | shared allow/block lists, category config, guardian PIN hash; in the apps also the guardian's settings for child phones and lock requests with the device ids that confirmed them (`policy.child`), and each phone's last copy of them | until the device leaves the household |
 | Household root secret | `storage.local` | the key material syncing is derived from — never sent anywhere | until the device leaves the household |
 | Guardian PIN | `storage.local` | salted PBKDF2 hash + failed-attempt counter | until changed/removed |
 | Sync status | `storage.local` | last sync result, shown on the options page | overwritten each sync |
@@ -359,7 +361,8 @@ Managed policy on Android arrives read-only via `RestrictionsManager`
 
 ## Data transmitted about the user
 
-None — in every tier. No URLs, no history, no identifiers, no telemetry,
+None — in every tier. No URLs, no history, no device or advertising
+identifiers, no telemetry,
 no crash reports, no "anonymized" or "aggregate" usage data. The household
 sync blob contains household *settings*, is encrypted on-device, and is
 unreadable by the server. There is one `fetch(` call site in the entire
