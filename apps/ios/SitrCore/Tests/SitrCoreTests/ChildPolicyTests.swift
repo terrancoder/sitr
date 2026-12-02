@@ -267,4 +267,30 @@ private func canonical(_ s: HouseholdState) -> String {
         #expect(kid.copies == 2, "the child copied each guardian change once")
         #expect(writes == 2, "one stale write-back, one winning write-back")
     }
+
+    /// Cross-platform: the plaintext an Android guardian really seals (edited,
+    /// lockRequested, two withAck, bumpRev, Household.sealState) parses here
+    /// with every member intact, and survives this side's own seal → open.
+    @Test func readsWhatAndroidWrites() throws {
+        // Produced by the Android core (JVM org.json); regenerate, never edit, if the format changes.
+        let android = #"{"rev":8,"updatedBy":"android-guardian","pin":{"saltB64":"AAECAwQFBgcICQoLDA0ODw==","hashB64":"q83vEjRWeJA/q83vEjRWeJA/q83vEjRWeJA/q83vEjQ=","v":1,"algo":"PBKDF2-SHA256","iterations":600000},"devices":["android-guardian","child-a","child-b"],"v":1,"allowDomains":["example.org"],"blockDomains":["bad.example"],"disabledCategories":["sitr_dating"],"updatedAt":1764320100123,"policy":{"childLockOptions":true,"child":{"lockAcks":{"child-b":1764320100000,"child-a":1764320100000},"at":1764320100000,"mediaOff":["reddit","zz-future-site"],"lock":{"at":1764320100000,"on":true},"reelsOff":true,"strictSearch":true,"optionalLists":["violence"]}}}"#
+        let child = ChildPolicy(
+            at: 1764320100000, strictSearch: true, mediaOff: ["reddit", "zz-future-site"],
+            optionalLists: ["violence"], reelsOff: true, lock: LockRequest(on: true, at: 1764320100000),
+            lockAcks: ["child-a": 1764320100000, "child-b": 1764320100000])
+        let expected = HouseholdState(
+            rev: 8, updatedAt: 1764320100123, updatedBy: "android-guardian",
+            allowDomains: ["example.org"], blockDomains: ["bad.example"],
+            devices: ["android-guardian", "child-a", "child-b"], disabledCategories: ["sitr_dating"],
+            pin: PinRecord(
+                iterations: 600000, saltB64: "AAECAwQFBgcICQoLDA0ODw==",
+                hashB64: "q83vEjRWeJA/q83vEjRWeJA/q83vEjRWeJA/q83vEjQ="),
+            childLockOptions: true, child: child)
+        let s = try Household.sanitize(json(android)).get()
+        #expect(s.child == child)
+        #expect(s == expected)
+        let key = Data(repeating: 7, count: 32)
+        let blob = try Household.sealState(s, encKey: key).get()
+        #expect(try Household.openState(blob: blob, encKey: key).get() == expected)
+    }
 }

@@ -5,6 +5,7 @@ import com.sitrshield.core.household.ChildSync
 import com.sitrshield.core.household.Household
 import com.sitrshield.core.household.HouseholdState
 import com.sitrshield.core.household.LockRequest
+import com.sitrshield.core.pin.PinRecord
 import org.json.JSONObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -131,5 +132,36 @@ class ChildPolicyTest {
         assertEquals(6, step.household.rev)
         val placeholder = Household.emptyState("g", 0.0)
         assertSame(placeholder, ChildSync.step(false, placeholder, copy, 0, false, "g", 1.0).household)
+    }
+
+    /**
+     * Cross-platform: the plaintext an iPhone guardian really seals (edited,
+     * lockRequested, acks from two Android children, bumpRev on the iPhone's
+     * fractional-millisecond clock, Household.sealState) parses here with
+     * every member intact, and survives this side's own seal → open.
+     */
+    @Test
+    fun readsWhatAnIphoneWrites() {
+        // Produced by iOS SitrCore (JSONSerialization, sorted keys); regenerate, never edit, if the format changes.
+        val iphone = """{"allowDomains":["example.org"],"blockDomains":["bad.example"],"devices":["android-child-1","android-child-2","iphone-guardian"],"disabledCategories":["sitr_dating"],"pin":{"algo":"PBKDF2-SHA256","hashB64":"q83vEjRWeJA\/q83vEjRWeJA\/q83vEjRWeJA\/q83vEjQ=","iterations":600000,"saltB64":"AAECAwQFBgcICQoLDA0ODw==","v":1},"policy":{"child":{"at":1764320100000,"lock":{"at":1764320100000,"on":true},"lockAcks":{"android-child-1":1764320100000,"android-child-2":1764320100000},"mediaOff":["reddit","zz-future-site"],"optionalLists":["violence"],"reelsOff":true,"strictSearch":true},"childLockOptions":true},"rev":8,"updatedAt":1764320100123.4561,"updatedBy":"iphone-guardian","v":1}"""
+        val child = ChildPolicy(
+            at = 1764320100000, strictSearch = true, mediaOff = listOf("reddit", "zz-future-site"),
+            optionalLists = listOf("violence"), reelsOff = true, lock = LockRequest(true, 1764320100000),
+            lockAcks = mapOf("android-child-1" to 1764320100000, "android-child-2" to 1764320100000),
+        )
+        val expected = HouseholdState(
+            rev = 8, updatedAt = 1764320100123.456, updatedBy = "iphone-guardian",
+            allowDomains = listOf("example.org"), blockDomains = listOf("bad.example"),
+            devices = listOf("android-child-1", "android-child-2", "iphone-guardian"),
+            disabledCategories = listOf("sitr_dating"),
+            pin = PinRecord(600000, "AAECAwQFBgcICQoLDA0ODw==", "q83vEjRWeJA/q83vEjRWeJA/q83vEjRWeJA/q83vEjQ="),
+            childLockOptions = true, child = child,
+        )
+        val s = (Household.sanitize(JSONObject(iphone)) as SitrResult.Ok).value
+        assertEquals(child, s.child)
+        assertEquals(expected, s)
+        val key = ByteArray(32) { 7 }
+        val blob = (Household.sealState(s, key) as SitrResult.Ok).value
+        assertEquals(expected, (Household.openState(blob, key) as SitrResult.Ok).value)
     }
 }
