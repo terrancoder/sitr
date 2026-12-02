@@ -259,10 +259,10 @@ Parity is by role, not by device.
   the same guardian write-back after each sync. `reelsOff` and `lock` take
   effect on Android child phones only.
 - **A child iPhone or iPad** applies `strictSearch`, `mediaOff` and
-  `optionalLists`, copied once when the four filter values (those three
-  and `reelsOff`) change, exactly as on Android: a lock-only change never
-  resets its switches, and a `reelsOff`-only change copies the three
-  again. Unknown `mediaOff` and `optionalLists` keys stay in its copy;
+  `optionalLists`, copied once when one of those three values changes
+  (unlike Android, a change to `reelsOff` alone, which an iPhone cannot
+  apply, does not copy them): a lock-only or `reelsOff`-only change never
+  resets its switches. Unknown `mediaOff` and `optionalLists` keys stay in its copy;
   only keys the app knows are applied.
 - **A child iPhone ignores `reelsOff` and `lock`**: it can enforce
   neither. It never writes a `lockAcks` entry, so "confirmed by N" counts

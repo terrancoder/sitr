@@ -150,6 +150,12 @@ final class AppModel: ObservableObject {
             persisted.household = stored.household
             persisted.maxSeenRev = max(persisted.maxSeenRev, stored.maxSeenRev)
             persisted.syncStatus = stored.syncStatus
+            // And what that round copied for policy.child, unless this
+            // change sets it itself.
+            if next.strictSearch == settings.strictSearch { persisted.strictSearch = stored.strictSearch }
+            if next.mediaOff == settings.mediaOff { persisted.mediaOff = stored.mediaOff }
+            if next.optionalOn == settings.optionalOn { persisted.optionalOn = stored.optionalOn }
+            if next.childPolicy == settings.childPolicy { persisted.childPolicy = stored.childPolicy }
         }
         // What Safari holds comes from the store (written only by applies).
         persisted.appliedRulesChecksum = stored.appliedRulesChecksum
@@ -308,7 +314,9 @@ final class AppModel: ObservableObject {
 
     // MARK: - Sync
 
-    func runSync() async {
+    /// `writeBack`: false for the one extra round a guardian's `policy.child`
+    /// write-back starts, which therefore never starts another.
+    func runSync(writeBack: Bool = true) async {
         // An upgrade not done at launch (Keychain locked then): before any key is read.
         Storage.upgradeKeyLayout()
         // A household with no key in use (restored from a backup, say) takes
@@ -323,20 +331,23 @@ final class AppModel: ObservableObject {
             }
             return
         }
-        await SyncScheduler.oneRoundAtATime { [self] in
+        let again = await SyncScheduler.oneRoundAtATime { [self] in
             await pending?.value
             let started = settings
             let result = await SyncScheduler.syncNow(settings: started)
             // Merge into the settings as they are NOW. The round-trip takes
             // seconds; applying `result` wholesale reverted anything changed
             // meanwhile (it was computed from the copy taken before the call).
+            var again = false
             await mutate { current in
                 // Left the household while the request was out.
                 guard SyncScheduler.stillInHousehold(secret) else { return }
-                SyncScheduler.merge(into: &current, started: started, synced: result)
+                again = SyncScheduler.merge(into: &current, started: started, synced: result)
             }
+            return again
         }
         SyncScheduler.scheduleNext()
+        if again && writeBack { await runSync(writeBack: false) }
     }
 
     // MARK: - Household actions
@@ -395,6 +406,7 @@ final class AppModel: ObservableObject {
             // win the first merge, even one still at rev 1.
             next.household = Household.emptyState(deviceId: next.deviceId, now: 0)
             next.role = asChild ? "child" : "guardian"
+            next.childPolicy = nil  // never another household's
             // A child device keeps no allow rules of its own (Android
             // joinHousehold): they outrank every category and no guardian
             // screen shows them.
@@ -448,6 +460,7 @@ final class AppModel: ObservableObject {
         await mutate { next in
             next.household = nil
             next.role = nil
+            next.childPolicy = nil
             next.maxSeenRev = 0
             next.syncStatus = .neverSynced
         }
@@ -585,7 +598,34 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Guardian: the settings for every child phone (`policy.child`), gated by
+    /// the screen. Built from the state, else the stored copy, else the
+    /// defaults, as the change's turn comes (Android writeChildPolicy).
+    func setChildFilters(_ change: @escaping (inout ChildPolicy) -> Void) async {
+        await mutateHousehold { state, stored in
+            state.child = ChildPolicy.edited(state.child ?? stored ?? ChildPolicy(), now: Self.nowMs, change)
+        }
+    }
+
+    func requestChildLock(_ on: Bool) async {
+        guard settings.household?.pin != nil else {
+            lastError = HouseholdView.needsPinForLock
+            return
+        }
+        await mutateHousehold { state, stored in
+            state.child = ChildPolicy.lockRequested(state.child ?? stored ?? ChildPolicy(), on: on, now: Self.nowMs)
+        }
+    }
+
+    private static var nowMs: Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+
     private func mutateHousehold(_ transform: @escaping (inout HouseholdState) -> Void) async {
+        await mutateHousehold { state, _ in transform(&state) }
+    }
+
+    /// `transform` also gets the stored `policy.child` copy. A change to
+    /// `child` is a guardian's only, and the copy follows it.
+    private func mutateHousehold(_ transform: @escaping (inout HouseholdState, ChildPolicy?) -> Void) async {
         // Not before the first sync: see Household.isJoinPlaceholder.
         if let household = settings.household, Household.isJoinPlaceholder(household) {
             lastError = HouseholdView.waitingForFirstSync
@@ -595,7 +635,12 @@ final class AppModel: ObservableObject {
             guard var household = next.household,
                 !Household.isJoinPlaceholder(household)
             else { return }
-            transform(&household)
+            let child = household.child
+            transform(&household, next.childPolicy)
+            if household.child != child {
+                guard next.role == "guardian" else { return }
+                next.childPolicy = household.child
+            }
             next.household = Household.bumpRev(
                 household,
                 deviceId: next.deviceId,

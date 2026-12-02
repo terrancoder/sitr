@@ -169,6 +169,7 @@ extension AppModel {
                         await mutate { next in
                             next.household = created.state
                             next.role = "guardian"
+                            next.childPolicy = nil  // never another household's
                             next.maxSeenRev = created.maxSeenRev
                             next.syncStatus = created.status
                         }

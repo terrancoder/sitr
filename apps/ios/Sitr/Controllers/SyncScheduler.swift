@@ -78,19 +78,27 @@ enum SyncScheduler {
     static func syncAndApply() async {
         Storage.upgradeKeyLayout()  // not done at launch if the Keychain was locked then
         guard let secret = Storage.loadRootSecret() else { return }
-        let merged: AppSettings? = await oneRoundAtATime {
-            let started = SettingsStore.load()
-            let synced = await syncNow(settings: started)
-            // Merge into the store as it is NOW, as AppModel.runSync does: saving
-            // `synced` wholesale reverted a change made during the round-trip.
-            // On the main actor, where AppModel saves, so the two cannot interleave.
-            guard stillInHousehold(secret) else { return nil }  // left meanwhile
-            var current = SettingsStore.load()
-            merge(into: &current, started: started, synced: synced)
-            SettingsStore.persist(current)
-            return current
+        func round() async -> (settings: AppSettings, again: Bool)? {
+            await oneRoundAtATime {
+                let started = SettingsStore.load()
+                let synced = await syncNow(settings: started)
+                // Merge into the store as it is NOW, as AppModel.runSync does: saving
+                // `synced` wholesale reverted a change made during the round-trip.
+                // On the main actor, where AppModel saves, so the two cannot interleave.
+                guard stillInHousehold(secret) else { return nil }  // left meanwhile
+                var current = SettingsStore.load()
+                let again = merge(into: &current, started: started, synced: synced)
+                SettingsStore.persist(current)
+                return (current, again)
+            }
         }
-        guard let next = merged else { return }
+        guard var merged = await round() else { return }
+        // A guardian's write-back goes out once; that round's own flag is ignored.
+        if merged.again {
+            guard let second = await round() else { return }  // left meanwhile
+            merged = second
+        }
+        let next = merged.settings
         ScreenTimeController.apply(next)
         // Most refreshes change nothing but the sync status: rules Safari
         // already holds are not reloaded. Records what Safari holds after.
@@ -129,16 +137,43 @@ enum SyncScheduler {
     /// paths). `synced` was computed from `started`, taken before the
     /// round-trip; applying it wholesale reverted changes made meanwhile.
     /// The caller checks first that the household key is still the same.
-    static func merge(into current: inout AppSettings, started: AppSettings, synced: AppSettings) {
+    /// True: a guardian's `policy.child` write-back was saved; the caller
+    /// syncs ONCE more and ignores that round's answer here, so no loop.
+    @discardableResult
+    static func merge(into current: inout AppSettings, started: AppSettings, synced: AppSettings) -> Bool {
         if current.household != started.household {
             // Edited meanwhile: keep the edit — the sync that edit started
             // will carry it.
             current.maxSeenRev = max(current.maxSeenRev, synced.maxSeenRev)
-            return
+            return false
         }
         current.household = synced.household
         current.maxSeenRev = synced.maxSeenRev
         current.syncStatus = synced.syncStatus
+        // A refused or offline round returns the local state, which already
+        // holds any write-back, so it cannot ask for another round.
+        return childStep(&current) && synced.syncStatus.state == .ok
+    }
+
+    /// `policy.child` after a round (docs/sync-protocol.md §`policy.child`
+    /// on iOS). A child device copies the three filters it can apply, known
+    /// keys only, onto its own switches; its callers persist and apply them
+    /// as a hand-flipped switch is. True: a guardian write-back was saved.
+    static func childStep(_ s: inout AppSettings) -> Bool {
+        guard let role = s.role, let household = s.household else { return false }
+        let step = ChildSync.step(
+            isChild: role == "child", household: household, stored: s.childPolicy,
+            deviceId: s.deviceId, now: Date().timeIntervalSince1970 * 1000)
+        s.childPolicy = step.stored
+        if role == "child", let f = step.copyFilters {
+            let sites = CategoriesView.mediaSites.map(\.key).filter { !CategoriesView.unavailableMedia.contains($0) }
+            s.strictSearch = f.strictSearch
+            s.mediaOff = Set(f.mediaOff).intersection(sites)
+            s.optionalOn = Set(f.optionalLists).intersection(BlocklistBundle.optionalLists)
+        }
+        guard role == "guardian", let write = step.write else { return false }
+        s.household = write
+        return true
     }
 
     /// One sync round + honest fair-use device enrollment (mirrors the

@@ -17,6 +17,10 @@ struct CategoriesView: View {
 
     var body: some View {
         SitrScreen(title: "Filter categories") {
+            if model.settings.role == "child" {
+                Note("Your guardian can set these from their phone. A change there replaces the switches below.")
+                    .padding(.bottom, 6)
+            }
             alwaysOnCard
                 .padding(.bottom, 6)
 

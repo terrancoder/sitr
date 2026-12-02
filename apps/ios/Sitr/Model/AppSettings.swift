@@ -26,6 +26,9 @@ struct AppSettings {
     var userBlock: [String] = []
     var role: String?
     var household: HouseholdState?
+    /// The last `policy.child` seen (ChildPolicy.adopt; docs/sync-protocol.md
+    /// §`policy.child` on iOS); cleared when leaving the household.
+    var childPolicy: ChildPolicy?
     var maxSeenRev = 0
     var syncStatus = SyncStatus.neverSynced
     /// SHA-256 of the last blocker JSON successfully applied — the
@@ -65,6 +68,11 @@ enum SettingsStore {
         {
             s.household = state
         }
+        if let json = d.string(forKey: "childPolicy"),
+            let parsed = try? JSONSerialization.jsonObject(with: Data(json.utf8))
+        {
+            s.childPolicy = ChildPolicy.sanitize(parsed)
+        }
         s.maxSeenRev = d.integer(forKey: "syncMaxSeenRev")
         if let raw = d.string(forKey: "syncState"),
             let state = SyncStatus.State(rawValue: raw)
@@ -98,6 +106,14 @@ enum SettingsStore {
             d.set(String(decoding: data, as: UTF8.self), forKey: "householdState")
         } else {
             d.removeObject(forKey: "householdState")
+        }
+        if let child = s.childPolicy,
+            let data = try? JSONSerialization.data(
+                withJSONObject: ChildPolicy.toJSONObject(child), options: [.sortedKeys])
+        {
+            d.set(String(decoding: data, as: UTF8.self), forKey: "childPolicy")
+        } else {
+            d.removeObject(forKey: "childPolicy")
         }
         d.set(s.maxSeenRev, forKey: "syncMaxSeenRev")
         d.set(s.syncStatus.state.rawValue, forKey: "syncState")

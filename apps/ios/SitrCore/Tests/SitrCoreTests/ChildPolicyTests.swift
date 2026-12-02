@@ -165,6 +165,13 @@ private func canonical(_ s: HouseholdState) -> String {
         let r = ChildSync.step(isChild: true, household: state(relock), stored: p, deviceId: "b", now: 4000)
         #expect(r.copyFilters == nil && r.stored == relock && r.write == nil)
 
+        // Nor does a Reels-only change: an iPhone cannot apply it.
+        var reels = relock
+        reels.at = 60
+        reels.reelsOff = true
+        let rr = ChildSync.step(isChild: true, household: state(reels), stored: relock, deviceId: "b", now: 4500)
+        #expect(rr.copyFilters == nil && rr.stored == reels)
+
         // An older child in the state does not roll the copy back.
         let old = ChildSync.step(isChild: true, household: state(ChildPolicy(at: 1)), stored: p, deviceId: "b", now: 5000)
         #expect(old.stored == p && old.copyFilters == nil)

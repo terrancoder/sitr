@@ -176,12 +176,13 @@ public struct ChildPolicy: Equatable {
         return back
     }
 
-    /// The three filters a child iPhone applies, plus `reelsOff`: a change
-    /// to any of the four triggers a copy, as on Android.
+    /// The three filters a child iPhone applies. `reelsOff` is left out (an
+    /// Android phone copies on it too): an iPhone cannot apply it, and a
+    /// copy on a Reels-only change would undo switches tightened by hand.
     static func sameFilters(_ a: ChildPolicy?, _ b: ChildPolicy?) -> Bool {
         let x = a ?? ChildPolicy(), y = b ?? ChildPolicy()
         return x.strictSearch == y.strictSearch && x.mediaOff == y.mediaOff
-            && x.optionalLists == y.optionalLists && x.reelsOff == y.reelsOff
+            && x.optionalLists == y.optionalLists
     }
 }
 
@@ -219,8 +220,8 @@ public enum ChildSync {
         }
         let copy = ChildPolicy.adopt(stored, household.child)
         if isChild {
-            // Only when the filters changed: a lock request moves `at` too and
-            // must not reset what the child phone has.
+            // Only when the three filters changed: a lock request or a
+            // Reels-only change moves `at` too and must not reset the phone.
             let changed = copy != nil && !ChildPolicy.sameFilters(copy, stored)
             return ChildStep(stored: copy, copyFilters: changed ? copy : nil, write: nil)
         }

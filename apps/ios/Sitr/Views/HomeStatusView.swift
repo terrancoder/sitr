@@ -45,6 +45,15 @@ struct HomeStatusView: View {
             }
             #endif
             screenTimeCard
+            // Never "locked": Sitr has no lock on iOS (docs/sync-protocol.md
+            // §`policy.child` on iOS); Screen Time's child mode is the
+            // nearest thing, and the tab says what it covers.
+            if model.settings.role == "child", model.screenTimeStatus == .off || model.screenTimeStatus == .revoked {
+                Note(
+                    "Sitr cannot lock an iPhone or iPad by itself. Screen Time with Family Sharing, the strongest protection iOS offers, is set up on the Screen Time tab."
+                )
+                .padding(.horizontal, 4)
+            }
         }
         .refreshable { await model.refreshStatus() }
         .task { await model.refreshStatus() }

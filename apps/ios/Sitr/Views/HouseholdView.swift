@@ -122,6 +122,8 @@ struct HouseholdView: View {
                     : "This device forgets the household. If no other device has the pairing code, the household can't be joined again."
             )
         }
+        // Apple's own screen for changing or cancelling the subscription.
+        .manageSubscriptionsSheet(isPresented: $manageSubscription)
         .sheet(isPresented: $showScanner) {
             QRScannerView(
                 onScan: { scanned in
@@ -148,6 +150,7 @@ struct HouseholdView: View {
     /// The join button tapped with no role chosen: "join" or "icloud".
     @State private var roleMissingAt: String?
     @State private var showScanner = false
+    @State private var manageSubscription = false
     @State private var confirmRenewHere = false
     /// Create or Subscribe, held for "Start a new household?" (a copy of
     /// another household's key is in iCloud Keychain).
@@ -313,6 +316,7 @@ struct HouseholdView: View {
             CardTitle("Create a household")
             if model.subscribed {
                 para("Your Sitr Family subscription is active.")
+                manageSubscriptionButton
                 PrimaryButton(model.familyBusy ? "Creating household…" : "Create household") {
                     confirmingNewHousehold { Task { await model.createHousehold() } }
                 }
@@ -342,6 +346,10 @@ struct HouseholdView: View {
                 LinkRow("Terms of use", url: Self.termsURL)
             }
         }
+    }
+
+    private var manageSubscriptionButton: some View {
+        SecondaryButton("Manage subscription") { manageSubscription = true }
     }
 
     private func productRow(
@@ -471,6 +479,7 @@ struct HouseholdView: View {
         + "Sync now. The household's PIN and lists appear here after that."
     static let householdArrived = "The household has just arrived on this device. Leave again."
     static let alreadyInHousehold = "This device is already in a household. Leave it first."
+    static let needsPinForLock = "Set a guardian PIN first: it is the only way to open the lock on a child's phone."
 
     @ViewBuilder private var memberSections: some View {
         let household = model.settings.household!
@@ -516,7 +525,7 @@ struct HouseholdView: View {
             SitrCard { para(Self.waitingForFirstSync) }
         }
         if model.familyEnd != nil || notice != nil || model.offersReplace || model.familyStopped
-            || model.familyMessage != nil
+            || model.familyMessage != nil || model.subscribed
         {
             SitrCard {
                 if let end = model.familyEnd {
@@ -538,6 +547,7 @@ struct HouseholdView: View {
                 if model.familyStopped {
                     SecondaryButton("Try the subscription again") { Task { await model.retryFamilyClaim() } }
                 }
+                if model.subscribed { manageSubscriptionButton }
                 familyMessageSection
             }
         }
@@ -645,6 +655,9 @@ struct HouseholdView: View {
             HouseholdListEditor(allow: true, domains: household.allowDomains, attempt: attempt)
             HouseholdListEditor(allow: false, domains: household.blockDomains, attempt: attempt)
 
+            SectionLabel("Child phones")
+            childPhones(household)
+
             SectionLabel("Devices")
             SitrCard {
                 Note(Self.refreshCaption)
@@ -672,6 +685,98 @@ struct HouseholdView: View {
             }
         }
         .padding(.top, 6)
+    }
+
+    /// The guardian's settings for every child phone (`policy.child`,
+    /// Android's ChildPhones). On, or a lock request, is gated as adding a
+    /// household rule; off, or an unlock, as removing one.
+    @ViewBuilder private func childPhones(_ household: HouseholdState) -> some View {
+        let policy = household.child ?? model.settings.childPolicy ?? ChildPolicy()
+        let set = { (on: Bool, offTitle: String, change: @escaping (inout ChildPolicy) -> Void) in
+            attempt(on ? .addHouseholdRule : .removeHouseholdRule, on ? "" : offTitle) {
+                Task { await model.setChildFilters(change) }
+            }
+        }
+        let lists = CategoriesView.optionalLists.map { ($0.key, $0.label) } + [("doh", DnsFilterText.dohTitle)]
+        SitrCard(spacing: 0) {
+            Note(Self.childPhonesNote).padding(.bottom, 6)
+            SwitchRow(
+                "Strict Search",
+                isOn: .init(
+                    get: { policy.strictSearch },
+                    set: { on in set(on, "Turn off Strict Search on child phones") { $0.strictSearch = on } }),
+                strong: true)
+            RowDivider()
+            ForEach(CategoriesView.mediaSites, id: \.key) { site in
+                SwitchRow(
+                    "Images and video off on \(site.label)",
+                    isOn: .init(
+                        get: { policy.mediaOff.contains(site.key) },
+                        set: { on in
+                            set(on, "Turn on images and video on \(site.label) on child phones") {
+                                $0.mediaOff = Self.with($0.mediaOff, site.key, on)
+                            }
+                        }))
+            }
+            RowDivider()
+            SwitchRow(
+                "Block Reels in the Facebook app",
+                isOn: .init(
+                    get: { policy.reelsOff },
+                    set: { on in set(on, "Turn off Reels blocking on child phones") { $0.reelsOff = on } }))
+            Note(
+                "Reels blocking works on an Android child phone where Sitr guard (Child lock, step 2) is on. It does nothing on an iPhone or iPad."
+            )
+            .padding(.bottom, 6)
+            ForEach(lists, id: \.0) { key, title in
+                RowDivider()
+                SwitchRow(
+                    title,
+                    isOn: .init(
+                        get: { policy.optionalLists.contains(key) },
+                        set: { on in
+                            set(on, "Turn off \(title) on child phones") {
+                                $0.optionalLists = Self.with($0.optionalLists, key, on)
+                            }
+                        }))
+                if key == "doh" {
+                    Note("On an iPhone or iPad it works only while the DNS filter is on.")
+                }
+            }
+        }
+
+        let hasPin = household.pin != nil
+        SitrCard {
+            CardTitle("Lock child phones")
+            // Never "locked": this device knows only what was asked and who confirmed it.
+            para(Self.lockStatus(policy))
+            Note(Self.lockNote)
+            if !hasPin { Note(Self.needsPinForLock, color: Theme.alert) }
+            PrimaryButton("Lock child phones") {
+                attempt(.addHouseholdRule, "") { Task { await model.requestChildLock(true) } }
+            }
+            .disabled(!hasPin)
+            SecondaryButton("Unlock child phones") {
+                attempt(.removeHouseholdRule, "Unlock child phones") { Task { await model.requestChildLock(false) } }
+            }
+            .disabled(!hasPin)
+        }
+    }
+
+    static let childPhonesNote =
+        "These settings replace the filter settings on every child phone in this household. Anything you leave off here is turned off on the child phones too, even if it was switched on there. A change reaches a child phone at its next sync: within about 30 minutes on Android, when Sitr is next opened on an iPhone or iPad, or at once with \"Sync now\" on that phone."
+    static let lockNote =
+        "The lock works on Android child phones. It needs steps 1 and 2 of Child lock (always-on VPN and Sitr guard) done once on the child's phone; until then that phone waits and then locks by itself. An iPhone or iPad cannot be locked by Sitr: use the Screen Time tab on it. This device sees only what was asked and how many phones confirmed it, not whether a phone is locked now."
+
+    static func lockStatus(_ policy: ChildPolicy) -> String {
+        guard let lock = policy.lock else { return "Not requested" }
+        let n = ChildPolicy.confirmed(policy)
+        let at = Date(timeIntervalSince1970: Double(lock.at) / 1000).formatted(date: .omitted, time: .shortened)
+        return "\(lock.on ? "Lock" : "Unlock") requested at \(at), confirmed by \(n) \(n == 1 ? "phone" : "phones")"
+    }
+
+    private static func with(_ keys: [String], _ key: String, _ on: Bool) -> [String] {
+        on ? keys + [key] : keys.filter { $0 != key }
     }
 
     private func hidePairingCode() {
