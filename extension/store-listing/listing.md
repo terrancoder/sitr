@@ -59,9 +59,14 @@ word for it:
 **What it doesn't do**
 
 No account. No server that sees your traffic. No history collection. No
-"anonymized" usage data. The optional Family plan stores exactly one thing
-on our server: an end-to-end-encrypted household-settings blob we cannot
-decrypt — household preferences, never browsing. Most of the list comes
+"anonymized" usage data. The optional Family plan syncs one
+end-to-end-encrypted household-settings blob we cannot decrypt — household
+preferences, never browsing. Sitr Family is an optional paid plan sold on
+sitrshield.com by the publisher, not by the browser store. If you enter its
+subscription code, the extension first asks your permission to contact
+claim.sitrshield.com, which checks that the subscription is active. What
+that service keeps is listed in the privacy policy; it stores no name, no
+email and no IP address. Most of the list comes
 from public blocklists, named with their licences in the repository, and
 was checked by domain name rather than site by site, so some entries will
 be wrong. If a rule wrongly blocks a legitimate site, add a local exception
@@ -89,33 +94,38 @@ extension makes zero network requests. The optional Family sync (explicit
 opt-in) transmits one end-to-end-encrypted household-settings blob to
 sync.sitrshield.com: household preferences, household allow/block domain lists,
 device identifiers (random, chosen by each device), and the guardian PIN as a salted hash — never browsing
-history or page content, and the server cannot decrypt any of it.
+history or page content, and the server cannot decrypt any of it. From
+version 0.2.0, a guardian who enters a Sitr Family subscription code also
+sends that code, with a random secret the browser makes and keeps, to the
+publisher's claim service (claim.sitrshield.com), which confirms and renews
+the plan; docs/privacy-policy.md, "Buying Sitr Family", lists what that
+service keeps.
 
 On the form: declare **Authentication information** (the guardian PIN
-record inside the encrypted blob, collected only when Family sync is used);
-every other category: not collected. Certify no sale, no unrelated use, no
+record inside the encrypted blob, collected only when Family sync is used;
+from version 0.2.0 also the subscription code and its renewal secret, only
+when a code is entered); every other category: not collected. Certify no sale, no unrelated use, no
 creditworthiness use. Limited Use certification: affirmed.
 
-## Version with subscription code (not yet published)
+## Version 0.2.0: the subscription code
 
-> **NOT YET PUBLISHED.** For the store version that adds the Sitr Family
-> subscription code. Nothing below applies to the listing that is live now,
-> and the description above stays as it is until that version ships.
+Version 0.2.0 adds the Sitr Family subscription code. The description and
+the data-safety answers above already include it (prepared 2026-12-06 for
+the 0.2.0 submission).
 
 - **Permission justification (optional host `https://claim.sitrshield.com/*`):**
   Sitr asks for access to claim.sitrshield.com only when the user enters a
   Sitr Family subscription code, so that the extension can confirm and renew
   the household's Family plan there; it is an optional permission and is
   never requested otherwise.
-- **Sentence the description will need when this ships:** "Sitr Family is
-  an optional paid plan sold on sitrshield.com by the publisher, not by the
-  browser store." For the Edge Add-ons listing, the description must also
-  state the price range.
+- **Description:** the sentence "Sitr Family is an optional paid plan sold
+  on sitrshield.com by the publisher, not by the browser store." is in the
+  description above. For the Edge Add-ons listing, the description must
+  also state the price range.
 - **Privacy-form note:** the subscription code is sent to the publisher's
-  claim service (claim.sitrshield.com). It is an identifier, so on Chrome's
-  form it is likely "Personally identifiable information" and
-  "Authentication information" — to be confirmed by the owner before
-  submission.
+  claim service (claim.sitrshield.com). On Chrome's form it is declared
+  under "Authentication information". "Personally identifiable
+  information" is not declared (the owner's decision, 2026-12-06).
 - **Reviewer access:** a subscription code binds to one device, so
   reviewers do not get one. Give them a pairing code to a demo household
   (and its guardian PIN) in the test instructions; joining needs no code

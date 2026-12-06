@@ -16,7 +16,9 @@ Stores, locally only (`storage.local`): the current protection status shown
 in the popup, category preferences, which off-by-default lists the user
 turned on, the optional "Wait before loosening" setting and any pending
 request, and — when the optional Family
-household feature is used — the household's settings and key material. The
+household feature is used — the household's settings and key material,
+and, if the user entered a Sitr Family subscription code, that code, the
+random secret used to renew it and the current plan token. The
 user's per-site allow/deny choices live as DNR dynamic rules inside the
 browser. `storage.managed` is read so organizations can deliver policy via
 the browser's own enterprise mechanism. Browsing data is never stored or
@@ -25,8 +27,9 @@ transmitted in any tier.
 ## `alarms`
 
 Used only to schedule the optional Family household sync (every 30
-minutes) when the user has created or joined a household. Devices without
-a household schedule nothing.
+minutes) when the user has created or joined a household; the same round
+renews the Family plan when a subscription code was entered. Devices
+without a household schedule nothing.
 
 ## `host_permissions`
 
@@ -45,6 +48,12 @@ the optional Family sync endpoint:
 
 The bulk blocklist needs **no** host permissions (block-only "safe" DNR rules).
 
+One **optional** host permission, `https://claim.sitrshield.com/*` (from
+version 0.2.0): Sitr asks for access to claim.sitrshield.com only when the
+user enters a Sitr Family subscription code, so that the extension can
+confirm and renew the household's Family plan there; it is an optional
+permission and is never requested otherwise.
+
 ## What we deliberately do NOT request
 
 `tabs`, `webRequest`, `webNavigation`, `history`, `<all_urls>`, content
@@ -57,16 +66,13 @@ No analytics, no telemetry, no ads, no third-party SDKs, no remote error
 reporting — in any tier. With no household configured the extension makes
 zero network requests (rulesets ship in the package and update by
 republishing the extension), so nothing is collected. With the optional
-Family household enabled, the only request is the E2E-encrypted settings
+Family household enabled, the requests are the E2E-encrypted settings
 blob described above — it contains household settings (never browsing
-data) and is unreadable by the server. Because the blob's plaintext
-includes the guardian PIN as a salted hash, the data-safety form declares
-**Authentication information**; every other category: not collected.
-Limited Use certification: affirmed.
-
-## Version with subscription code (not yet published)
-
-The version with the Sitr Family subscription code adds one optional host
-permission, `https://claim.sitrshield.com/*`. Its justification and the
-form changes are in listing.md §Version with subscription code (not yet
-published). Nothing above changes for the version being submitted.
+data) and is unreadable by the server — and, from version 0.2.0 and only
+when the guardian entered a Sitr Family subscription code, that code with
+its renewal secret, sent to claim.sitrshield.com to confirm and renew the
+plan. Because the blob's plaintext includes the guardian PIN as a salted
+hash, and the subscription code is a credential, the data-safety form
+declares **Authentication information**; every other category: not
+collected. Limited Use certification: affirmed. See listing.md §Version
+0.2.0: the subscription code.
