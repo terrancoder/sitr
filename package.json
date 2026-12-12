@@ -11,7 +11,7 @@
     "server/sync"
   ],
   "scripts": {
-    "build": "npm run build:compiler && npm run compile:rulesets && npm run build:extension && npm run build:server",
+    "build": "node -e \"for (const d of ['tools/compiler/dist', 'extension/dist', 'server/sync/dist']) fs.rmSync(d, { recursive: true, force: true })\" && npm run build:compiler && npm run compile:rulesets && npm run build:extension && npm run build:server",
     "build:compiler": "tsc -p tools/compiler/tsconfig.json",
     "build:import": "tsc -p tools/import/tsconfig.json",
     "import": "npm run build:compiler && npm run build:import && node tools/import/dist/cli.js",
@@ -23,7 +23,7 @@
     "smoke": "npm run build && node tests/smoke/smoke.mjs",
     "pack": "npm run build && node tools/pack/pack.mjs",
     "stage:safari": "npm run build && node tools/pack/stage-safari.mjs",
-    "test": "npm run build && npm run build:import && tsc -p tests/tsconfig.json && node --experimental-sqlite --no-warnings=ExperimentalWarning --test \"tests/dist/*.test.js\""
+    "test": "npm run build && node -e \"for (const d of ['tools/import/dist', 'tests/dist']) fs.rmSync(d, { recursive: true, force: true })\" && npm run build:import && tsc -p tests/tsconfig.json && node --experimental-sqlite --no-warnings=ExperimentalWarning --test \"tests/dist/*.test.js\""
   },
   "devDependencies": {
     "@types/chrome": "0.0.268",
